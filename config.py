@@ -21,6 +21,8 @@ NORMAL_PATTERN = os.getenv('NORMAL_PATTERN', 'true').lower() == 'true'
 HIDE_CAMERA = os.getenv('HIDE_CAMERA', 'false').lower() == 'true'
 # Kirim file SQL di cron/sql ke PostgreSQL lewat thread latar. false = file tetap ditulis, tidak dikirim.
 ENABLE_DB_SYNC = os.getenv('ENABLE_DB_SYNC', 'true').lower() == 'true'
+# Tampilkan kartu Usia Kognitif di halaman hasil (disembunyikan untuk sementara; perhitungan dan SQL tetap jalan).
+SHOW_COGNITIVE_AGE = os.getenv('SHOW_COGNITIVE_AGE', 'false').lower() == 'true'
 
 # Blok IMU (Arduino Nano 33 IoT) lewat UDP: hitungan flip/rotasi per level, tampil di halaman hasil ke-2.
 # Default mati; tanpa IMU aplikasi berjalan seperti biasa.

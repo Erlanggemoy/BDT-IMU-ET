@@ -10,7 +10,7 @@ import traceback
 from pathlib import Path
 from config import (
     BASE_DIR, DISPLAY_HALF, HIDE_CAMERA, ENABLE_DB_SYNC,
-    ENABLE_IMU, IMU_PORT, IMU_EXPECTED_BLOCKS,
+    ENABLE_IMU, IMU_PORT, IMU_EXPECTED_BLOCKS, SHOW_COGNITIVE_AGE,
     MAX_LEVEL, LEVEL_COUNT, COUNTDOWN_SECONDS, CUSTOM_LEVELS, LEVEL_PATHS, LEVEL_ANSWERS,
 )  # config memuat .env: harus diimpor sebelum modul lain yang membaca env (mis. audio)
 from scoring import estimate_cognitive_age, average_cognitive_age
@@ -1531,8 +1531,9 @@ END $$;
         items = [("Waktu Penyelesaian", f"{d['total_time']:.2f} dtk"),
                  ("Menatap Layar", f"{screen_t:.2f} dtk"),
                  ("Melihat Balok", f"{block_t:.2f} dtk"),
-                 ("Rata-rata per Level", f"{d['avg']:.2f} dtk"),
-                 ("Usia Kognitif", f"{d['age_cog']} th")]
+                 ("Rata-rata per Level", f"{d['avg']:.2f} dtk")]
+        if SHOW_COGNITIVE_AGE:
+            items.append(("Usia Kognitif", f"{d['age_cog']} th"))
         for i, (t, v) in enumerate(items):
             cards.grid_columnconfigure(i, weight=1, uniform="k")
             self._card(cards, t, v, big, mid).grid(row=0, column=i, sticky="nsew", padx=8, pady=8)
