@@ -9,7 +9,8 @@ import threading
 import traceback
 from pathlib import Path
 from config import (
-    BASE_DIR, DISPLAY_HALF, BUTTON_MODE, HIDE_CAMERA, SHOW_ROTATION_COUNT, ENABLE_DB_SYNC,
+    BASE_DIR, DISPLAY_HALF, HIDE_CAMERA, ENABLE_DB_SYNC,
+    ENABLE_IMU, IMU_PORT, IMU_EXPECTED_BLOCKS,
     MAX_LEVEL, LEVEL_COUNT, COUNTDOWN_SECONDS, CUSTOM_LEVELS, LEVEL_PATHS, LEVEL_ANSWERS,
 )  # config memuat .env: harus diimpor sebelum modul lain yang membaca env (mis. audio)
 from scoring import estimate_cognitive_age, average_cognitive_age
@@ -17,7 +18,11 @@ from scoring import cognitive_fitness as fitness_from_ages
 from eyetracker_module import EyeTrackerHandler
 from aoi import AoiTracker, build_rects
 from rotation_tracker import BlockRotationTracker, FACE_STATE_MAP, DIAG_CYCLE
-from workers import YOLODetectionThread, SerialReaderThread
+from workers import YOLODetectionThread
+from imu_receiver import ImuReceiverThread, face_name as imu_face_name
+from export_xlsx import export_xlsx
+from results import (append_session, make_session_row, load_sessions, build_leaderboard,
+                     available_level_counts, player_key)
 
 from logging_setup import install_exception_hooks, log_exception
 install_exception_hooks()  
@@ -204,7 +209,7 @@ if mp is not None:
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Setup GUI Input 
 
 import customtkinter
-from PIL import Image, ImageTk
+from PIL import Image, ImageTk, ImageDraw
 import cv2
 
 customtkinter.set_appearance_mode("System")         # Modes: "System" (standard), "Dark", "Light"
@@ -216,17 +221,18 @@ gender_code     = "NULL"
 age_range_code  = "NULL"
 
 class MyTextboxFrame(customtkinter.CTkFrame):
-    def __init__(self, master, title, values):
+    def __init__(self, master, title, values, scale=1.0):
         super().__init__(master)
         self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
         self.values = values
         self.title = title
 
-        self.title = customtkinter.CTkLabel(self, text=self.title, fg_color="gray", text_color="white", font=("Helvetica",30), corner_radius=6)
+        self.title = customtkinter.CTkLabel(self, text=self.title, fg_color="gray", text_color="white", font=("Helvetica", int(30 * scale)), corner_radius=6)
         self.title.grid(row=0, column=0, padx=10, pady=(10, 0), sticky="ew")
 
-        self.textbox = customtkinter.CTkTextbox(master=self, width=100, height=10, corner_radius=0, font=("Helvetica",50))
-        self.textbox.grid(row=1, column=0, padx=10, pady=(10, 0), sticky="nsew")
+        self.textbox = customtkinter.CTkTextbox(master=self, width=100, height=10, corner_radius=0, font=("Helvetica", int(50 * scale)))
+        self.textbox.grid(row=1, column=0, padx=10, pady=(10, 10), sticky="nsew")
 
     def get(self):
         str_name = self.textbox.get('0.0', '10.0')
@@ -235,7 +241,7 @@ class MyTextboxFrame(customtkinter.CTkFrame):
 
 
 class MyRadiobuttonFrame(customtkinter.CTkFrame):
-    def __init__(self, master, title, values):
+    def __init__(self, master, title, values, scale=1.0):
         super().__init__(master)
         self.grid_columnconfigure(0, weight=1)
         self.values = values
@@ -243,11 +249,14 @@ class MyRadiobuttonFrame(customtkinter.CTkFrame):
         self.radiobuttons = []
         self.variable = customtkinter.StringVar(value="")
 
-        self.title = customtkinter.CTkLabel(self, text=self.title, fg_color="gray", text_color="white", font=("Helvetica",30), corner_radius=6)
+        self.title = customtkinter.CTkLabel(self, text=self.title, fg_color="gray", text_color="white", font=("Helvetica", int(30 * scale)), corner_radius=6)
         self.title.grid(row=0, column=0, padx=10, pady=(10, 0), sticky="ew")
 
         for i, value in enumerate(self.values):
-            radiobutton = customtkinter.CTkRadioButton(self, text=value, value=value, variable=self.variable, font=("Helvetica",30))
+            self.grid_rowconfigure(i + 1, weight=1)
+            radiobutton = customtkinter.CTkRadioButton(
+                self, text=value, value=value, variable=self.variable, font=("Helvetica", int(30 * scale)),
+                radiobutton_width=int(22 * scale), radiobutton_height=int(22 * scale))
             radiobutton.grid(row=i + 1, column=0, padx=10, pady=(10, 0), sticky="w")
             self.radiobuttons.append(radiobutton)
 
@@ -261,32 +270,51 @@ class MyRadiobuttonFrame(customtkinter.CTkFrame):
 class App_Input(customtkinter.CTk): #CTkToplevel
     def __init__(self):
         super().__init__()
+        self.submitted = False          # True bila pemain menekan SUBMIT (bukan menutup jendela)
 
         self.title("User Input")
-        
-        spawn_x = 600           # int((self.winfo_screenwidth()-480)/2) 
-        spawn_y = 10            # int((self.winfo_screenheight()-320)/2)
-        self.geometry(f"{480}x{320}+{spawn_x}+{spawn_y}")
-        #self.geometry("480x320")
-        
+
+        # Layar penuh (maximized); form di tengah, lebar setengah layar, font mengikuti tinggi layar
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.geometry(f"{sw}x{sh}+0+0")
+        self.after(0, self._maximize)
+        scale = max(0.9, min(2.5, sh / 1080 * 1.4))
+
         # from AppOpener import open
         # open("on-screen keyboard")
 
-        self.grid_columnconfigure((0, 1), weight=1)
+        self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
-        self.resizable(0,0)
 
-        self.textbox_frame_0 = MyTextboxFrame(self, "Nick Name", values=" ")
+        form = customtkinter.CTkFrame(self, width=int(sw * 0.5), height=int(sh * 0.6), fg_color="transparent")
+        form.grid(row=0, column=0)          # tanpa sticky: berada di tengah layar
+        form.grid_propagate(False)
+        form.grid_columnconfigure((0, 1), weight=1, uniform="col")
+        form.grid_rowconfigure(0, weight=3)
+        form.grid_rowconfigure(1, weight=4)
+        form.grid_rowconfigure(2, weight=1)
+
+        self.textbox_frame_0 = MyTextboxFrame(form, "Nick Name", values=" ", scale=scale)
         self.textbox_frame_0.grid(row=0, column=0, padx=10, columnspan=2, pady=(5, 0), sticky="nsew")
 
-        self.textbox_frame_1 = MyTextboxFrame(self, "Age", values=" ")
-        self.textbox_frame_1.grid(row=1, column=0, padx=10, pady=(10, 0), sticky="nsew")      
-        
-        self.radiobutton_frame_0 = MyRadiobuttonFrame(self, "Gender", values=["male", "female"])
+        self.textbox_frame_1 = MyTextboxFrame(form, "Age", values=" ", scale=scale)
+        self.textbox_frame_1.grid(row=1, column=0, padx=10, pady=(10, 0), sticky="nsew")
+
+        self.radiobutton_frame_0 = MyRadiobuttonFrame(form, "Gender", values=["male", "female"], scale=scale)
         self.radiobutton_frame_0.grid(row=1, column=1, padx=(0, 10), pady=(10, 0), sticky="nsew")
 
-        self.button = customtkinter.CTkButton(self, text="SUBMIT", command=self.button_callback, font=("Helvetica",30))
+        self.button = customtkinter.CTkButton(form, text="SUBMIT", command=self.button_callback,
+                                              font=("Helvetica", int(30 * scale)), height=int(40 * scale))
         self.button.grid(row=2, column=0, padx=10, pady=10, sticky="ew", columnspan=2)
+
+    def _maximize(self):
+        try:
+            self.state('zoomed')            # Windows
+        except Exception:
+            try:
+                self.attributes('-zoomed', True)    # Linux
+            except Exception:
+                pass
 
     def report_callback_exception(self, exc, val, tb):
         """Capture tkinter callback exceptions with full traceback."""
@@ -323,6 +351,7 @@ class App_Input(customtkinter.CTk): #CTkToplevel
             gender_code = gender
 
             # Close the window
+            self.submitted = True
             self.destroy()
 
         except ValueError as e:
@@ -333,13 +362,22 @@ class App_Input(customtkinter.CTk): #CTkToplevel
             messagebox.showerror("Error", "Terjadi kesalahan saat memproses input")
         
 
+def ask_player():
+    """Tampilkan form input pemain. True bila SUBMIT ditekan (data masuk ke variabel global)."""
+    form = App_Input()
+    form.mainloop()
+    return form.submitted
+
+
 try:
-    app_input = App_Input()
-    app_input.mainloop()
+    player_ready = ask_player()
 except Exception:
     print(">>> Failed while running input window. Full traceback:")
     traceback.print_exc()
     raise SystemExit(1)
+if not player_ready:
+    print(">>> Form input ditutup tanpa SUBMIT. Keluar.")
+    raise SystemExit(0)
 
 
 
@@ -528,7 +566,7 @@ class CameraSettingsDialog(customtkinter.CTkToplevel):
 
 FACE_NAMES = {0: "unreadable", 1: "Red", 2: "White", 3: "Diag (light BL)", 4: "Diag (light TL)",
               5: "Diag (light TR)", 6: "Diag (light BR)"}
-OK_COLOR, BAD_COLOR, DIM_COLOR = "#2ecc71", "#e74c3c", "gray70"
+OK_COLOR, BAD_COLOR, DIM_COLOR, WARN_COLOR = "#2ecc71", "#e74c3c", "gray70", "#f1c40f"
 
 
 def blocks_form_square(points):
@@ -552,6 +590,24 @@ def describe_tracker_event(ev):
     return f"Block #{tid}: lifted, same face ({o})  (lift, no visible change)"
 
 
+def add_block_grid(img):
+    """Salinan gambar soal dengan border hitam dan garis silang di tengah (batas kuadran B1-B4)."""
+    img = img.convert("RGB")
+    w, h = img.size
+    t = max(3, min(w, h) // 150)
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, w - 1, h - 1], outline="black", width=t)
+    d.rectangle([w // 2 - t // 2, 0, w // 2 - t // 2 + t - 1, h - 1], fill="black")
+    d.rectangle([0, h // 2 - t // 2, w - 1, h // 2 - t // 2 + t - 1], fill="black")
+    return img
+
+
+def describe_imu_move(m):
+    if m["kind"] == "flip":
+        return f"{m['key']}: FLIP {imu_face_name(m['old'])} -> {imu_face_name(m['new'])}"
+    return f"{m['key']}: rotasi"
+
+
 class DetectionCheckDialog(customtkinter.CTkToplevel):
     """Cek deteksi balok dan tes deteksi flip/rotasi sebelum tes dimulai, plus penyetel ambang deteksi."""
     PREVIEW_W, PREVIEW_H = 400, 300
@@ -562,7 +618,8 @@ class DetectionCheckDialog(customtkinter.CTkToplevel):
         self._after_id = None
         self._preview_img = None
         self.title("Detection Check")
-        self.geometry("440x730")
+        self.use_imu = app.imu is not None      # tab Flip / Rotation bersumber dari IMU
+        self.geometry("440x790" if self.use_imu else "440x730")
         self.resizable(False, False)
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.transient(app)
@@ -573,7 +630,7 @@ class DetectionCheckDialog(customtkinter.CTkToplevel):
         self.verdict = customtkinter.CTkLabel(self, text="", font=("Helvetica", 18, "bold"))
         self.verdict.grid(row=1, column=0, padx=20, pady=(0, 8))
 
-        tabs = customtkinter.CTkTabview(self, width=400, height=300)
+        tabs = customtkinter.CTkTabview(self, width=400, height=360 if self.use_imu else 300)
         tabs.grid(row=2, column=0, padx=20, pady=(0, 10), sticky="nsew")
         tab_blocks = tabs.add("Blocks")
         tab_motion = tabs.add("Flip / Rotation")
@@ -590,22 +647,25 @@ class DetectionCheckDialog(customtkinter.CTkToplevel):
         self.lbl_detections.grid(row=4, column=0, padx=10, pady=(10, 0), sticky="w")
 
         # ---- Tab Flip / Rotation: tes langsung ----
-        customtkinter.CTkLabel(
-            tab_motion, anchor="w", justify="left", wraplength=370, text_color=DIM_COLOR,
-            font=("Helvetica", 12),
-            text="Move blocks like a player would: rotate 90 deg, flip to another face, or lift and put back. "
-                 "Each action should show up below. (Lift* = block lifted but top face unchanged; may also be "
-                 "a flip to an identical face.)"
-        ).grid(row=0, column=0, padx=10, pady=(0, 6), sticky="w")
-        self.lbl_counters = customtkinter.CTkLabel(tab_motion, text="", anchor="w", font=("Helvetica", 16, "bold"))
-        self.lbl_counters.grid(row=1, column=0, padx=10, pady=2, sticky="w")
-        self.lbl_tracked = customtkinter.CTkLabel(tab_motion, text="", anchor="w", font=("Helvetica", 13))
-        self.lbl_tracked.grid(row=2, column=0, padx=10, pady=2, sticky="w")
-        self.lbl_events = customtkinter.CTkLabel(
-            tab_motion, text="", anchor="w", justify="left", font=("Helvetica", 13), text_color=DIM_COLOR)
-        self.lbl_events.grid(row=3, column=0, padx=10, pady=(6, 6), sticky="w")
-        customtkinter.CTkButton(tab_motion, text="Reset counters", fg_color="gray30", hover_color="gray40",
-                                command=self.reset_counters).grid(row=4, column=0, padx=10, pady=4, sticky="w")
+        if self.use_imu:
+            self._build_imu_motion_tab(tab_motion)
+        else:
+            customtkinter.CTkLabel(
+                tab_motion, anchor="w", justify="left", wraplength=370, text_color=DIM_COLOR,
+                font=("Helvetica", 12),
+                text="Move blocks like a player would: rotate 90 deg, flip to another face, or lift and put back. "
+                     "Each action should show up below. (Lift* = block lifted but top face unchanged; may also be "
+                     "a flip to an identical face.)"
+            ).grid(row=0, column=0, padx=10, pady=(0, 6), sticky="w")
+            self.lbl_counters = customtkinter.CTkLabel(tab_motion, text="", anchor="w", font=("Helvetica", 16, "bold"))
+            self.lbl_counters.grid(row=1, column=0, padx=10, pady=2, sticky="w")
+            self.lbl_tracked = customtkinter.CTkLabel(tab_motion, text="", anchor="w", font=("Helvetica", 13))
+            self.lbl_tracked.grid(row=2, column=0, padx=10, pady=2, sticky="w")
+            self.lbl_events = customtkinter.CTkLabel(
+                tab_motion, text="", anchor="w", justify="left", font=("Helvetica", 13), text_color=DIM_COLOR)
+            self.lbl_events.grid(row=3, column=0, padx=10, pady=(6, 6), sticky="w")
+            customtkinter.CTkButton(tab_motion, text="Reset counters", fg_color="gray30", hover_color="gray40",
+                                    command=self.reset_counters).grid(row=4, column=0, padx=10, pady=4, sticky="w")
 
         # ---- Tab Tuning ----
         self.lbl_conf, self.sl_conf = self._slider_row(
@@ -663,7 +723,33 @@ class DetectionCheckDialog(customtkinter.CTkToplevel):
         camera_settings.update(DETECT_DEFAULTS)
         self._sync_tuning()
 
+    def _build_imu_motion_tab(self, tab):
+        """Tab Flip / Rotation bersumber dari blok IMU (bukan kamera)."""
+        self.lbl_imu_status = customtkinter.CTkLabel(tab, text="", anchor="w", justify="left",
+                                                     font=("Helvetica", 14, "bold"))
+        self.lbl_imu_status.grid(row=0, column=0, padx=10, pady=(0, 2), sticky="w")
+        customtkinter.CTkLabel(
+            tab, anchor="w", justify="left", wraplength=370, text_color=DIM_COLOR, font=("Helvetica", 12),
+            text="Putar atau balik blok seperti pemain. Tiap aksi harus muncul di bawah."
+        ).grid(row=1, column=0, padx=10, pady=(0, 4), sticky="w")
+        self.lbl_counters = customtkinter.CTkLabel(tab, text="", anchor="w", font=("Helvetica", 16, "bold"))
+        self.lbl_counters.grid(row=2, column=0, padx=10, pady=2, sticky="w")
+        self.lbl_tracked = customtkinter.CTkLabel(tab, text="", anchor="w", justify="left", font=("Helvetica", 13))
+        self.lbl_tracked.grid(row=3, column=0, padx=10, pady=2, sticky="w")
+        self.lbl_events = customtkinter.CTkLabel(
+            tab, text="", anchor="w", justify="left", font=("Helvetica", 13), text_color=DIM_COLOR)
+        self.lbl_events.grid(row=4, column=0, padx=10, pady=(6, 6), sticky="w")
+        row = customtkinter.CTkFrame(tab, fg_color="transparent")
+        row.grid(row=5, column=0, padx=10, pady=4, sticky="w")
+        customtkinter.CTkButton(row, text="Reset counters", fg_color="gray30", hover_color="gray40",
+                                command=self.reset_counters).grid(row=0, column=0, padx=(0, 8))
+        customtkinter.CTkButton(row, text="Calibrate IMU", fg_color="gray30", hover_color="gray40",
+                                command=self.app.calibrate_imu).grid(row=0, column=1)
+
     def reset_counters(self):
+        if self.use_imu:
+            self.app.imu.reset_counts()
+            return
         self.app.check_tracker = BlockRotationTracker(
             stable_frames=camera_settings["stable_frames"], lift_area_ratio=camera_settings["lift_ratio"])
 
@@ -726,7 +812,38 @@ class DetectionCheckDialog(customtkinter.CTkToplevel):
             lines.append(f"#{i + 1} at ({cx},{cy})  {FACE_NAMES.get(state, '?')}  conf {conf:.2f}{note}")
         self.lbl_detections.configure(text="\n".join(lines) if lines else "No blocks detected.")
 
+    def _update_imu_motion_tab(self):
+        imu = self.app.imu
+        st, snap = imu.poll(), imu.snapshot()
+        if imu.error:
+            status, color = f"IMU: gagal membuka port {IMU_PORT}", BAD_COLOR
+        elif st["known"] == 0:
+            status, color = "IMU: belum ada paket masuk", BAD_COLOR
+        else:
+            status = f"IMU: {st['online']}/{st['expected']} blok online, {st['ready']} sisi terbaca"
+            full = st["online"] >= st["expected"] and st["ready"] >= st["expected"]
+            color = OK_COLOR if full else (WARN_COLOR if st["online"] > 0 else BAD_COLOR)
+        if self.app._imu_hint:
+            status += f"\n{self.app._imu_hint}"
+        self.lbl_imu_status.configure(text=status, text_color=color)
+        self.lbl_counters.configure(text=f"Rotasi: {snap['rots']}   Flip: {snap['flips']}")
+        lines = []
+        for b in snap["blocks"]:
+            if b["face"] is None:
+                state = "sisi belum terbaca"
+            else:
+                state = f"sisi {imu_face_name(b['face'])}, state {b['code']}"
+            motion = "-" if b["stable"] is None else ("diam" if b["stable"] else "bergerak")
+            lines.append(f"{b['key']}  {'online' if b['online'] else 'OFFLINE'}  {state}  {motion}"
+                         f"  (R:{b['rots']} F:{b['flips']})")
+        self.lbl_tracked.configure(text="\n".join(lines) if lines else "Belum ada blok terdeteksi.")
+        recent = [describe_imu_move(m) for m in reversed(snap["moves"])]
+        self.lbl_events.configure(text="\n".join(recent) if recent else "Belum ada kejadian.")
+
     def _update_motion_tab(self):
+        if self.use_imu:
+            self._update_imu_motion_tab()
+            return
         tr = self.app.check_tracker
         if tr is None:
             return
@@ -940,19 +1057,35 @@ class TimeIn(customtkinter.CTk):
             # In full mode, place the button at the bottom of the left panel
             self.button_0.grid(row=2, column=0, columnspan=2, padx=20, pady=button_pady, sticky="ew")
 
-        # Camera settings button (hanya tampil sebelum tes dimulai)
+        # Panel kanan atas (hanya tampil sebelum tes dimulai): pemain aktif + tombol pengaturan
+        self.side_panel = customtkinter.CTkFrame(self.top_container, fg_color="transparent")
+        self.side_panel.place(relx=1.0, x=-12, y=8, anchor="ne")
+        self.player_label = customtkinter.CTkLabel(
+            self.side_panel, text=f"Pemain: {nick_name}\n{age_range_code} th · {gender_code}",
+            wraplength=170, justify="left", fg_color="gray20", corner_radius=6,
+            font=("Helvetica", 13, "bold"))
+        self.player_label.pack(anchor="e", pady=(0, 6), ipadx=6, ipady=2)
+        self.button_player = customtkinter.CTkButton(
+            self.side_panel, text="Register / Masuk", width=140, height=32,
+            fg_color="gray30", hover_color="gray40", command=self.change_player
+        )
+        self.button_player.pack(anchor="e", pady=(0, 6))
+        self.button_lb = customtkinter.CTkButton(
+            self.side_panel, text="Leaderboard", width=140, height=32,
+            fg_color="gray30", hover_color="gray40", command=self.open_leaderboard
+        )
+        self.button_lb.pack(anchor="e", pady=(0, 6))
         self.button_cam = customtkinter.CTkButton(
-            self.top_container, text="Camera Settings", width=140, height=32,
+            self.side_panel, text="Camera Settings", width=140, height=32,
             fg_color="gray30", hover_color="gray40", command=self.open_camera_settings
         )
-        self.button_cam.place(relx=1.0, x=-12, y=8, anchor="ne")
-        self.button_cam.lift()
+        self.button_cam.pack(anchor="e", pady=(0, 6))
         self.button_check = customtkinter.CTkButton(
-            self.top_container, text="Detection Check", width=140, height=32,
+            self.side_panel, text="Detection Check", width=140, height=32,
             fg_color="gray30", hover_color="gray40", command=self.open_detection_check
         )
-        self.button_check.place(relx=1.0, x=-12, y=46, anchor="ne")
-        self.button_check.lift()
+        self.button_check.pack(anchor="e", pady=(0, 6))
+        self.side_panel.lift()
 
         # Bottom container (only used in half display mode)
         if DISPLAY_HALF:
@@ -975,6 +1108,10 @@ class TimeIn(customtkinter.CTk):
         self.age_range_code = age_range_code
 
         self.retry_button = None
+        self.leaderboard_page = None
+        self.skipped_levels = []    # level yang dilewati (Enter), untuk kolom "Level dilewati" di Excel
+        self._last_n_levels = None  # jumlah level sesi terakhir (default pilihan di leaderboard)
+        self.exit_action = None     # "retry" / "change_player": dibaca loop utama setelah jendela ditutup
 
         #self.task_state = 1
 
@@ -1023,19 +1160,6 @@ class TimeIn(customtkinter.CTk):
         # Debug mode
         self.debug_mode = os.getenv('DEBUG_MODE', 'false').lower() == 'true'
         
-        # Button mode for image display control
-        self.button_mode = BUTTON_MODE
-        self.image_visible = False
-        self.image_show_time = None
-        self.image_display_duration = 5.0  # 5 seconds
-        
-        # Serial communication thread for button mode
-        self.serial_thread = None
-        if self.button_mode:
-            print(">>> BUTTON_MODE enabled - Image will show for 5 seconds then hide")
-            self.serial_thread = SerialReaderThread()
-            self.serial_thread.start()
-        
         # Cache for level images
         self.cached_level_images = {}
         self.et = EyeTrackerHandler(
@@ -1054,11 +1178,78 @@ class TimeIn(customtkinter.CTk):
         self._screen_w = self.winfo_screenwidth()
         self._screen_h = self.winfo_screenheight()
         self.aoi = AoiTracker(self._screen_w, self._screen_h)
+
+        # IMU (Arduino Nano 33 IoT): hitungan flip/rotasi per level.
+        # Status hanya pemberitahuan; tidak pernah memblokir tombol START.
+        self.imu = None
+        self.button_imu = None
+        self.imu_label = None
+        self.imu_page = None
+        self._imu_hint = ""
+        if ENABLE_IMU:
+            self.imu = ImuReceiverThread(port=IMU_PORT, expected_blocks=IMU_EXPECTED_BLOCKS)
+            self.imu.start()
+            self._build_imu_widgets()
+            self.after(500, self._poll_imu)
+
         self.after(16, self._poll_gaze)
         self.after(100, self._refresh_aoi_rects)
         self.game_started = False
         self.preload_level_images()
         self.after(200, self.streaming)
+
+    # ---------------------------------------------------------------- IMU
+    def _build_imu_widgets(self):
+        """Tombol kalibrasi dan indikator status IMU (hanya tampil sebelum tes dimulai)."""
+        self.button_imu = customtkinter.CTkButton(
+            self.side_panel, text="Calibrate IMU", width=140, height=32,
+            fg_color="gray30", hover_color="gray40", command=self.calibrate_imu
+        )
+        self.button_imu.pack(anchor="e", pady=(0, 6))
+        self.imu_label = customtkinter.CTkLabel(
+            self.side_panel, text="IMU: menunggu paket...", wraplength=170, justify="left",
+            fg_color="gray20", corner_radius=6, text_color="gray70", font=("Helvetica", 12)
+        )
+        self.imu_label.pack(anchor="e", ipadx=6, ipady=2)
+
+    def calibrate_imu(self):
+        if self.imu is None or self.game_started:
+            return
+        sent = self.imu.calibrate()
+        self._imu_hint = ("Kalibrasi dikirim ke " + ", ".join(sent)) if sent else "Tidak ada blok ber-ID yang terdeteksi"
+        self.after(5000, lambda: setattr(self, "_imu_hint", ""))
+
+    def _imu_status_text(self, st):
+        if self.imu.error:
+            return f"IMU: gagal membuka port {IMU_PORT}\n(bdt_receiver.py masih berjalan?)", BAD_COLOR
+        if st["known"] == 0:
+            text, color = "IMU: belum ada paket masuk", BAD_COLOR
+        else:
+            text = f"IMU: {st['online']}/{st['expected']} blok online\n{st['ready']} sisi terbaca"
+            if st["online"] >= st["expected"] and st["ready"] >= st["expected"]:
+                color = OK_COLOR
+            elif st["online"] > 0:
+                color = WARN_COLOR
+            else:
+                color = BAD_COLOR
+        if st["cal_result"]:
+            text += "\nKalibrasi: " + " ".join(
+                f"{k}:{'OK' if r == 0 else 'GAGAL'}" for k, r in sorted(st["cal_result"].items()))
+        if self._imu_hint:
+            text += "\n" + self._imu_hint
+        return text, color
+
+    def _poll_imu(self):
+        """Dipanggil tiap 0,5 detik: perbarui indikator (pra-tes) dan cetak kejadian IMU ke terminal."""
+        if self.imu is None:
+            return
+        st = self.imu.poll()
+        for line in self.imu.drain_notices():
+            print(f"[IMU] {line}")
+        if not self.game_started and self.imu_label is not None:
+            text, color = self._imu_status_text(st)
+            self.imu_label.configure(text=text, text_color=color)
+        self.after(500, self._poll_imu)
 
     def preload_level_images(self):
         """Preload and cache all level images to avoid I/O lag during gameplay"""
@@ -1067,10 +1258,7 @@ class TimeIn(customtkinter.CTk):
             try:
                 img = Image.open(path)
                 # Cache resized version for display
-                self.cached_level_images[variant] = img.resize(
-                    (self.frame_width, self.frame_height), 
-                    Image.Resampling.LANCZOS
-                )
+                self.cached_level_images[variant] = add_block_grid(img.resize((self.frame_width, self.frame_height), Image.Resampling.LANCZOS))
             except Exception as e:
                 print(f"Error loading {variant}: {e}")
         print(f">>> Cached {len(self.cached_level_images)} level images")
@@ -1083,7 +1271,7 @@ class TimeIn(customtkinter.CTk):
             # Fallback: load on demand
             try:
                 img = Image.open(LEVEL_PATHS[variant])
-                return img.resize((self.frame_width, self.frame_height), Image.Resampling.LANCZOS)
+                return add_block_grid(img.resize((self.frame_width, self.frame_height), Image.Resampling.LANCZOS))
             except Exception as e:
                 print(f"Error loading {variant}: {e}")
                 return None
@@ -1093,8 +1281,11 @@ class TimeIn(customtkinter.CTk):
         self.reset_timer()
         self.stop_timer()
         self.current_level_button.grid_remove()
+        imu_data = self.imu.finish() if self.imu else None
         total_gaze_duration = self.et.gaze_duration_seconds
         aoi = self.aoi.snapshot()
+        aoi_levels = self.aoi.snapshot_levels()
+        self.aoi.set_level(0)
         self.et.stop()
         self.game_started = False
         self.gaze_dot.delete("gaze")
@@ -1119,6 +1310,15 @@ class TimeIn(customtkinter.CTk):
             print(f"Level {lvl}: {r} rotation(s), {f} flip(s), {hd} lift(s) without visible change")
         print(f"Total rotation: {rot_total['rotations']} ({rot_total['degrees']} degrees), "
               f"total flip: {rot_total['flips']}, total lift without visible change: {rot_total['hidden']}")
+
+        if imu_data is not None:
+            for lvl, v in imu_data["levels"].items():
+                print(f"[IMU] Level {lvl}: {v['flips']} flip, {v['rots']} rotasi ({v['deg']} derajat)")
+            t = imu_data["total"]
+            print(f"[IMU] Total flip: {t['flips']}, total rotasi: {t['rots']} ({t['deg']} derajat), "
+                  f"blok terhubung: {imu_data['seen']}/{imu_data['expected']}")
+            if imu_data["dropped"]:
+                print(f"[IMU] Blok sempat offline saat tes: {', '.join(imu_data['dropped'])}")
 
         play_audio("AUDIO/selesai.wav")
 
@@ -1266,7 +1466,20 @@ END $$;
             "age_real": age_real,
             "age_cog": age_cog,
             "fitness": visuo_spatial,
+            "imu": imu_data,
+            "aoi_levels": aoi_levels,
+            "skipped": list(self.skipped_levels),
         }
+        self._last_n_levels = len(self.timer_task_all)
+        try:
+            append_session(make_session_row(data, self.gender_code))
+        except Exception as e:
+            print(f">>> Gagal menyimpan hasil sesi (data/sessions.csv): {e}")
+        else:
+            try:
+                export_xlsx()
+            except Exception as e:
+                print(f">>> Gagal membuat file Excel: {e}")
         # jeda 1,5 dtk (audio "selesai" terdengar, GUI tetap hidup), lalu transisi
         self.after(1500, lambda: self._transition_to_post(data))
 
@@ -1351,9 +1564,163 @@ END $$;
                 text=f"{key}\n{aoi[key]:.2f} dtk\n{aoi[key]/total*100:.0f}%",
                 font=("Helvetica", mid, "bold"), text_color="black").pack(expand=True)
 
-        customtkinter.CTkButton(pf, text="Retry Test", font=("Helvetica", int(H * 0.035)),
-            height=int(H * 0.08), command=self.retry_test
-        ).grid(row=3, column=0, columnspan=2, sticky="ew", padx=20, pady=(5, 20))
+        btns = customtkinter.CTkFrame(pf, fg_color="transparent")
+        btns.grid(row=3, column=0, columnspan=2, sticky="ew", padx=20, pady=(5, 20))
+        specs = [("Leaderboard", self.open_leaderboard, True)]
+        if d.get("imu") is not None:
+            specs.append(("Lanjut: Hasil IMU →", lambda: self.show_imu_page(d), False))
+        specs.append(("Retry Test", self.retry_test, False))
+        self._button_row(btns, H, specs)
+
+    def _button_row(self, parent, H, specs):
+        """Baris tombol sama lebar. specs: [(teks, perintah, abu_abu?)]."""
+        font, height = ("Helvetica", int(H * 0.035)), int(H * 0.08)
+        parent.grid_columnconfigure(tuple(range(len(specs))), weight=1, uniform="b")
+        for i, (text, cmd, gray) in enumerate(specs):
+            kw = {"fg_color": "gray30", "hover_color": "gray40"} if gray else {}
+            customtkinter.CTkButton(parent, text=text, font=font, height=height, command=cmd, **kw).grid(
+                row=0, column=i, sticky="ew", padx=4)
+
+    def show_imu_page(self, d):
+        if self.imu_page is None:
+            self.imu_page = self.build_imu_page(d)
+        self.post_frame.grid_remove()
+        self.imu_page.grid(row=0, column=0, columnspan=2, sticky="nsew")
+
+    def back_to_eye_page(self):
+        self.imu_page.grid_remove()
+        self.post_frame.grid()
+
+    def build_imu_page(self, d):
+        """Halaman hasil ke-2: flip dan rotasi dari blok IMU, per level."""
+        imu = d["imu"]
+        pf = customtkinter.CTkFrame(self.top_container)
+        pf.grid_columnconfigure(0, weight=1)
+        for r, w in ((0, 0), (1, 0), (2, 1), (3, 0), (4, 0)):
+            pf.grid_rowconfigure(r, weight=w)
+
+        H = max(self.winfo_height(), 480)
+        big, mid = int(H * 0.045), int(H * 0.022)
+        tot = imu["total"]
+
+        customtkinter.CTkLabel(pf, text=f"Hasil IMU — {d['name']}",
+            font=("Helvetica", int(H * 0.045), "bold")).grid(row=0, column=0, pady=(12, 6))
+
+        cards = customtkinter.CTkFrame(pf, fg_color="transparent")
+        cards.grid(row=1, column=0, sticky="ew", padx=20)
+        items = [("Total Flip", str(tot["flips"])),
+                 ("Total Rotasi", str(tot["rots"]))]
+        for i, (t, v) in enumerate(items):
+            cards.grid_columnconfigure(i, weight=1, uniform="k")
+            card = customtkinter.CTkFrame(cards, corner_radius=12)
+            customtkinter.CTkLabel(card, text=t, font=("Helvetica", mid)).pack(pady=(6, 0))
+            customtkinter.CTkLabel(card, text=v, font=("Helvetica", big, "bold")).pack(pady=(0, 6))
+            card.grid(row=0, column=i, sticky="ew", padx=8, pady=4)
+
+        table = customtkinter.CTkFrame(pf, corner_radius=12)
+        table.grid(row=2, column=0, sticky="nsew", padx=20, pady=6)
+        table.grid_columnconfigure((0, 1, 2), weight=1, uniform="t")
+        for c, h in enumerate(("Level", "Flip", "Rotasi")):
+            customtkinter.CTkLabel(table, text=h, font=("Helvetica", mid, "bold")).grid(
+                row=0, column=c, pady=(6, 2))
+        n_levels = max(len(d["levels"]), 1)
+        for r in range(1, n_levels + 1):
+            v = imu["levels"].get(r, {"flips": 0, "rots": 0, "deg": 0})
+            for c, text in enumerate((f"Level {r}", v["flips"], v["rots"])):
+                customtkinter.CTkLabel(table, text=str(text), font=("Helvetica", mid)).grid(
+                    row=r, column=c, pady=1)
+        for c, text in enumerate(("Total", tot["flips"], tot["rots"])):
+            customtkinter.CTkLabel(table, text=str(text), font=("Helvetica", mid, "bold")).grid(
+                row=n_levels + 1, column=c, pady=(4, 6))
+
+        notes = []
+        if imu["seen"] == 0:
+            notes.append("Tidak ada data IMU (blok offline atau belum dikalibrasi).")
+        else:
+            if imu["seen"] < imu["expected"]:
+                notes.append(f"Hanya {imu['seen']} dari {imu['expected']} blok yang terhubung selama sesi.")
+            if imu["dropped"]:
+                notes.append(f"Blok {', '.join(imu['dropped'])} sempat offline saat tes; hitungan mungkin tidak lengkap.")
+        if notes:
+            customtkinter.CTkLabel(pf, text="\n".join(notes), text_color=WARN_COLOR,
+                font=("Helvetica", mid), justify="left").grid(row=3, column=0, padx=20, pady=(0, 5), sticky="w")
+
+        btns = customtkinter.CTkFrame(pf, fg_color="transparent")
+        btns.grid(row=4, column=0, sticky="ew", padx=20, pady=(5, 12))
+        self._button_row(btns, H, [("← Kembali", self.back_to_eye_page, True),
+                                   ("Leaderboard", self.open_leaderboard, True),
+                                   ("Retry Test", self.retry_test, False)])
+        return pf
+
+    # ---------------------------------------------------------------- Leaderboard
+    def open_leaderboard(self):
+        """Halaman leaderboard di atas halaman yang sedang tampil; "← Kembali" menutupnya."""
+        if self.leaderboard_page is not None:
+            return
+        sessions = load_sessions()
+        default = self._last_n_levels or min(self.max_level, LEVEL_COUNT)
+        counts = sorted(set(available_level_counts(sessions)) | {default})
+
+        page = customtkinter.CTkFrame(self.top_container)
+        page.place(relx=0, rely=0, relwidth=1, relheight=1)
+        page.lift()
+        self.leaderboard_page = page
+        page.grid_columnconfigure(0, weight=1)
+        for r, w in ((0, 0), (1, 0), (2, 1), (3, 0)):
+            page.grid_rowconfigure(r, weight=w)
+
+        H = max(self.winfo_height(), 480)
+        customtkinter.CTkLabel(page, text="Leaderboard",
+            font=("Helvetica", int(H * 0.045), "bold")).grid(row=0, column=0, pady=(12, 4))
+
+        sel = customtkinter.CTkFrame(page, fg_color="transparent")
+        sel.grid(row=1, column=0, pady=(0, 4))
+        customtkinter.CTkLabel(sel, text="Jumlah level:", font=("Helvetica", int(H * 0.022))).grid(
+            row=0, column=0, padx=(0, 8))
+        table = customtkinter.CTkFrame(page, corner_radius=12)
+        table.grid(row=2, column=0, sticky="nsew", padx=20, pady=6)
+        fill = lambda n: self._fill_leaderboard(table, sessions, int(n), H)
+        seg = customtkinter.CTkSegmentedButton(sel, values=[str(c) for c in counts], command=fill)
+        seg.grid(row=0, column=1)
+        seg.set(str(default))
+        fill(default)
+
+        btns = customtkinter.CTkFrame(page, fg_color="transparent")
+        btns.grid(row=3, column=0, sticky="ew", padx=20, pady=(5, 12))
+        self._button_row(btns, H, [("← Kembali", self.close_leaderboard, True)])
+
+    def close_leaderboard(self):
+        if self.leaderboard_page is not None:
+            self.leaderboard_page.destroy()
+            self.leaderboard_page = None
+
+    def _fill_leaderboard(self, table, sessions, n_levels, H):
+        for w in table.winfo_children():
+            w.destroy()
+        mid = int(H * 0.022)
+        rows = build_leaderboard(sessions, n_levels, limit=10)
+        if not rows:
+            customtkinter.CTkLabel(table, text=f"Belum ada data untuk {n_levels} level.",
+                                   font=("Helvetica", mid), text_color="gray70").pack(expand=True, pady=30)
+            return
+        me = player_key(self.nick_name, self.age_range_code, self.gender_code)
+        table.grid_columnconfigure(tuple(range(6)), weight=1, uniform="t")
+        heads = ("Peringkat", "Pemain", "Waktu Tercepat", "Rata-rata Melihat\nSoal / level",
+                 "Rata-rata\nFlip / level", "Rata-rata\nRotasi / level")
+        for c, h in enumerate(heads):
+            customtkinter.CTkLabel(table, text=h, font=("Helvetica", mid, "bold")).grid(
+                row=0, column=c, pady=(8, 4))
+        fmt = lambda v: "–" if v is None else f"{v:.2f}"
+        for i, r in enumerate(rows, 1):
+            is_me = r["key"] == me
+            color = OK_COLOR if is_me else None
+            cells = (str(r["rank"]), r["name"], f"{r['total_time']:.2f} dtk",
+                     "–" if r["avg_aoi2"] is None else f"{r['avg_aoi2']:.2f} dtk",
+                     fmt(r["avg_flips"]), fmt(r["avg_rots"]))
+            for c, text in enumerate(cells):
+                kw = {"text_color": color} if color else {}
+                customtkinter.CTkLabel(table, text=text,
+                    font=("Helvetica", mid, "bold" if is_me else "normal"), **kw).grid(row=i, column=c, pady=1)
 
 
     def _play_praise(self, seconds):
@@ -1373,6 +1740,9 @@ END $$;
 
     def _start_level(self, level):
         self.current_question = level
+        self.aoi.set_level(level)
+        if self.imu:
+            self.imu.set_level(level)
         variant = self.get_random_variant(level)
         self.current_variant = variant
         self.load_level_image(variant)
@@ -1397,6 +1767,7 @@ END $$;
 
     def _on_level_skipped(self, level, elapsed):
         self._record_level(level, elapsed)
+        self.skipped_levels.append(level)
         print(f"TASK {level} SKIPPED after {elapsed} seconds")
         self._play_praise(elapsed)
         if self.max_level != level:
@@ -1544,6 +1915,11 @@ END $$;
             font=("Helvetica", int(tw * 0.17), "bold"), text_color="black")
         self.timer_label.pack(expand=True)
 
+        # garis pembatas hitam AOI 1 | AOI 2, tepat di tengah (sama dengan batas AOI di aoi.build_rects)
+        self.aoi_divider = customtkinter.CTkFrame(self.game_frame, fg_color="black", corner_radius=0, width=3)
+        self.aoi_divider.place(relx=0.5, rely=0.0, relheight=1.0, anchor="n")
+        self.aoi_divider.lift()
+
         self.image_label = customtkinter.CTkLabel(
             self.right_inner, text="", width=size, height=size)
         self.image_label.grid(row=1, column=0)
@@ -1601,8 +1977,7 @@ END $$;
         self.button_0.grid_remove()
         self.build_game_layout()
         # Camera settings hanya untuk sebelum tes: sembunyikan tombol dan simpan/tutup dialog
-        self.button_cam.place_forget()
-        self.button_check.place_forget()
+        self.side_panel.place_forget()
         if self.check_dialog is not None:
             self.check_dialog.close()
         if self.cam_dialog is not None:
@@ -1616,6 +1991,10 @@ END $$;
     def _begin_test(self):
         """Dipanggil setelah hitung mundur selesai: tes benar-benar dimulai."""
         self.aoi.reset()        
+        self.aoi.set_level(self.current_question)
+        if self.imu:
+            self.imu.reset_counts()
+            self.imu.set_level(self.current_question)
         self.game_started = True
         print("START")
         self.et.start()
@@ -1652,16 +2031,16 @@ END $$;
         self.retry_button.grid(row=1, column=0, columnspan=2, padx=20, pady=10, sticky="ew")
 
     def retry_test(self):
-        # Reset the application state
-        self.destroy()  # Close the current window
-        # Restart the application
-        app_input = App_Input()
-        app_input.mainloop()
+        """Ulangi tes dengan pemain yang sama: jendela ditutup, loop utama membuka Pre-game settings baru."""
+        self.exit_action = "retry"
+        self.destroy()
 
-        if nick_name:  # Only proceed if user provided input
-            app = TimeIn()
-            app.after(0, lambda:app.state('zoomed'))
-            app.mainloop()
+    def change_player(self):
+        """Register / Masuk: tutup jendela, tampilkan form input pemain, lalu kembali ke Pre-game settings."""
+        if self.game_started:
+            return
+        self.exit_action = "change_player"
+        self.destroy()
 
     def update_timer(self):
         if self.timer_running:
@@ -1686,7 +2065,7 @@ END $$;
         self.timer_running = False
 
     def load_level_image(self, variant):
-        """Load level image with button mode support"""
+        """Load level image"""
         # Load cached image
         cached_img = self.get_cached_level_image(variant)
         if cached_img:
@@ -1695,52 +2074,7 @@ END $$;
                 size=(self.frame_width, self.frame_height)
             )
         
-        # Button mode: Show image for 5 seconds then hide
-        if self.button_mode:
-            self.image_label.configure(image=self.image)
-            self.image_visible = True
-            self.image_show_time = time.time()
-            print(">>> Image displayed (will hide after 5 seconds)")
-        else:
-            # Normal mode: Always show image
-            self.image_label.configure(image=self.image)
-    
-    def handle_button_mode(self):
-        """Handle button mode image visibility logic"""
-        if not self.button_mode:
-            return
-        
-        # Check if image should be hidden after 5 seconds
-        if self.image_visible and self.image_show_time:
-            elapsed = time.time() - self.image_show_time
-            if elapsed >= self.image_display_duration:
-                # Hide image by showing blank
-                blank_image = Image.new('RGB', (self.frame_width, self.frame_height), color='gray')
-                self.image = customtkinter.CTkImage(
-                    light_image=blank_image,
-                    size=(self.frame_width, self.frame_height)
-                )
-                self.image_label.configure(image=self.image)
-                self.image_visible = False
-                self.image_show_time = None
-                print(">>> Image hidden (press button to show again)")
-        
-        # Check for button press from ESP32
-        if self.serial_thread:
-            message = self.serial_thread.get_message()
-            if message == "disable_image" and not self.image_visible:
-                # Show image again for 5 seconds
-                variant = self.current_variant
-                cached_img = self.get_cached_level_image(variant)
-                if cached_img:
-                    self.image = customtkinter.CTkImage(
-                        light_image=cached_img,
-                        size=(self.frame_width, self.frame_height)
-                    )
-                self.image_label.configure(image=self.image)
-                self.image_visible = True
-                self.image_show_time = time.time()
-                print(">>> Button pressed - Image displayed (will hide after 5 seconds)")
+        self.image_label.configure(image=self.image)
     
     # code for video streaming
     def streaming(self):
@@ -1757,9 +2091,6 @@ END $$;
         frame = apply_camera_settings(frame)
         frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         
-        # Handle button mode image visibility
-        self.handle_button_mode()
-
         detections = self._poll_yolo(frame)  # YOLO
         track_input, box_num, box_face, box_design, box_distance, pos_x, pos_y = self._scan_blocks(frame, detections)
         self._update_trackers(frame, track_input)  # Update trackers with new detections
@@ -1857,9 +2188,6 @@ END $$;
         # Hitung rotasi / flip / pengangkatan balok (hanya saat tes berjalan)
         if self.game_started and 1 <= self.current_question <= LEVEL_COUNT:
             self.rotation_tracker.update(self.current_question, track_input, self.hand_points, self.mp_hands_detector is not None)
-        if SHOW_ROTATION_COUNT:
-            rot_n, flip_n, hid_n = self.rotation_tracker.level_counts(self.current_question)
-            cv2.putText(frame, f"Rotasi: {rot_n}  Flip: {flip_n}  Angkat*: {hid_n}", (130, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 0), 2)
 
     def _check_level(self, frame, box_design, box_distance, pos_x, pos_y):
         if len(box_design) == 4 and len(box_distance) == 4:
@@ -2017,8 +2345,8 @@ END $$;
         print(">>> Cleaning up resources...")
         if hasattr(self, 'yolo_thread'):
             self.yolo_thread.stop()
-        if hasattr(self, 'serial_thread') and self.serial_thread:
-            self.serial_thread.stop()
+        if getattr(self, 'imu', None) is not None:
+            self.imu.stop()
         if hasattr(self, 'mp_hands_detector') and self.mp_hands_detector is not None:
             self.mp_hands_detector.close()
         if torch.cuda.is_available():
@@ -2033,10 +2361,14 @@ END $$;
 
 if __name__ == "__main__":
     try:
-        app = TimeIn()
-        #app.streaming()
-        app.after(0, lambda:app.state('zoomed'))
-        app.mainloop()
+        action = "retry"
+        while action in ("retry", "change_player"):
+            if action == "change_player":
+                ask_player()        # dibatalkan (tanpa SUBMIT) -> pemain sebelumnya tetap dipakai
+            app = TimeIn()
+            app.after(0, lambda: app.state('zoomed'))
+            app.mainloop()
+            action = app.exit_action    # None bila jendela ditutup biasa -> aplikasi berhenti
     except Exception:
         print(">>> Application crashed. Full traceback:")
         traceback.print_exc()

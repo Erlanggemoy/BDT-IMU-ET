@@ -10,12 +10,13 @@ Mendukung dua format paket dari firmware:
 Blok dikenali dari ID (jika ada), kalau tidak dari alamat IP pengirim.
 
 Pemakaian:
-  python bdt_receiver.py                       tampilan tabel langsung
-  python bdt_receiver.py --log sesi1.csv       sekaligus simpan semua paket ke CSV
-  python bdt_receiver.py --raw                 cetak paket mentah (untuk debug)
-  python bdt_receiver.py --port 8800
+  python tools/bdt_receiver.py                       tampilan tabel langsung
+  python tools/bdt_receiver.py --log sesi1.csv       sekaligus simpan semua paket ke CSV
+  python tools/bdt_receiver.py --raw                 cetak paket mentah (untuk debug)
+  python tools/bdt_receiver.py --port 8800
 
 Tidak butuh library tambahan (hanya pustaka standar Python 3.8+).
+Logika parsing dan hitungan flip/rotasi ada di imu_receiver.py (dipakai juga oleh aplikasi utama).
 Berhenti dengan Ctrl+C.
 """
 import argparse
@@ -25,28 +26,19 @@ import select
 import socket
 import sys
 import time
-from collections import deque
+from pathlib import Path
+
+# imu_receiver.py ada di folder induk (root proyek), bukan di tools/
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from imu_receiver import CMD_PORT, OFFLINE_S, ImuTracker, face_name, parse
 
 try:
     import msvcrt            # Windows: baca tombol tanpa perlu Enter
 except ImportError:
     msvcrt = None
 
-FACE_NAMES = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
-OFFLINE_S = 3.0          # blok dianggap OFFLINE jika tidak ada paket selama ini (detik)
 RENDER_PERIOD_S = 0.5    # seberapa sering tabel diperbarui
-CMD_PORT = 8801          # port perintah di blok (kalibrasi)
-DIAG_ORDER = [6, 3, 4, 5]
-CAL_RESULT = {
-    0: "OK (sisi diagonal dikalibrasi sebagai state 6)",
-    1: "GAGAL: blok miring",
-    2: "GAGAL: sisi atas bukan diagonal",
-    3: "GAGAL: blok masih bergerak",
-}
-
-
-def face_name(f):
-    return FACE_NAMES[f] if f is not None and 0 <= f < 6 else "--"
 
 
 def read_key():
@@ -64,66 +56,13 @@ def read_key():
     return None
 
 
-def send_cal(sock, blocks, only_id=None):
+def send_cal(sock, tracker, now, only_id=None):
     """Kirim perintah kalibrasi ke blok yang dikenal (semua, atau hanya satu ID). Mengembalikan daftar nama blok."""
     sent = []
-    for key, b in sorted(blocks.items()):
-        if not key.startswith("B") or not b.ip:
-            continue            # blok lama tanpa ID tidak mengerti perintah
-        if only_id is not None and key != f"B{only_id}":
-            continue
-        sock.sendto(b"CAL", (b.ip, CMD_PORT))
+    for key, ip in tracker.calibration_targets(now, only_id):
+        sock.sendto(b"CAL", (ip, CMD_PORT))
         sent.append(key)
     return sent
-
-
-class Block:
-    def __init__(self, key):
-        self.key = key
-        self.ip = ""
-        self.last_seen = 0.0
-        self.rx = 0
-        self.lost = 0
-        self.restarts = 0
-        self.last_restart = 0.0
-        self.last_count = {}       # counter terakhir per jenis paket
-        self.motion = None         # 0 diam, 1 bergerak (dari KBS4)
-        self.euler = None
-        self.analog = None
-        self.state = None          # (sisi, state) terakhir yang valid (dari KBS5)
-        self.stable = None
-        self.rx_prev = 0
-        self.t_prev = time.time()
-        self.rate = 0.0
-        self.flips = 0
-        self.rots = 0
-        self.rot_deg = 0
-        self.ignore_until = 0.0     # abaikan perubahan sesaat setelah kalibrasi
-
-
-def parse(line):
-    """Ubah satu paket teks menjadi dict. Mengembalikan None jika formatnya tidak dikenal."""
-    t = line.strip("\x00\r\n ").split("\t")
-    if len(t) < 3 or t[-1] != "KBX":
-        return None
-    try:
-        if t[0] == "KBACK" and len(t) == 5:     # balasan perintah kalibrasi
-            return {"type": "KBACK", "id": int(t[1]), "result": int(t[2]), "face": int(t[3])}
-        if t[0] == "KBS4" and len(t) == 10:
-            return {
-                "type": "KBS4", "id": None, "count": int(t[1]), "motion": int(t[2]),
-                "euler": (float(t[3]), float(t[4]), float(t[5])),
-                "analog": (float(t[6]), float(t[7]), float(t[8])),
-            }
-        if t[0] == "KBS5" and len(t) == 7:      # dengan ID
-            return {"type": "KBS5", "id": int(t[1]), "count": int(t[2]),
-                    "face": int(t[3]), "code": int(t[4]), "stable": int(t[5])}
-        if t[0] == "KBS5" and len(t) == 6:      # tanpa ID
-            return {"type": "KBS5", "id": None, "count": int(t[1]),
-                    "face": int(t[2]), "code": int(t[3]), "stable": int(t[4])}
-    except ValueError:
-        return None
-    return None
 
 
 def render(blocks, events, now, port, log_name):
@@ -191,9 +130,9 @@ def main():
                          "euler_x", "euler_y", "euler_z", "a0", "a1", "a2",
                          "face", "state", "stable"])
 
-    blocks = {}
-    ip_to_id = {}
-    events = deque(maxlen=12)
+    tracker = ImuTracker()
+    blocks = tracker.blocks
+    events = tracker.events
     last_render = 0.0
 
     try:
@@ -209,99 +148,30 @@ def main():
                 if args.raw:
                     print(f"{time.strftime('%H:%M:%S')} {ip}  {text.strip()!r}")
                 msg = parse(text)
-                if msg and msg["type"] == "KBACK":
-                    ip_to_id[ip] = msg["id"]
-                    blk = blocks.get(f"B{msg['id']}")
-                    if blk:
-                        blk.ignore_until = now + 1.0     # kalibrasi ulang bukan rotasi
-                    events.append(f"{time.strftime('%H:%M:%S')}  B{msg['id']}: kalibrasi "
-                                  f"{CAL_RESULT.get(msg['result'], msg['result'])} "
-                                  f"(sisi {face_name(msg['face'])})")
-                elif msg:
-                    # --- tentukan blok ---
-                    if msg["id"] is not None:
-                        ip_to_id[ip] = msg["id"]
-                    bid = msg["id"] if msg["id"] is not None else ip_to_id.get(ip)
-                    key = f"B{bid}" if bid is not None else f"IP {ip}"
-                    ip_key = f"IP {ip}"
-                    if bid is not None and ip_key in blocks and ip_key != key:
-                        old = blocks.pop(ip_key)    # entri lama yang hanya dikenal lewat IP
-                        if key not in blocks:       # pindahkan datanya ke entri ber-ID
-                            old.key = key
-                            blocks[key] = old
-                    b = blocks.setdefault(key, Block(key))
-                    b.ip = ip
-                    b.last_seen = now
-                    b.rx += 1
-
-                    # --- deteksi paket hilang / blok restart ---
+                key = tracker.feed(msg, ip, now)
+                if key and writer:
                     c, typ = msg["count"], msg["type"]
-                    lc = b.last_count.get(typ)
-                    if lc is not None:
-                        if c > lc:
-                            b.lost += c - lc - 1
-                        elif c < lc and now - b.last_restart > 2.0:
-                            b.restarts += 1          # KBS4 dan KBS5 sama-sama reset, hitung sekali
-                            b.last_restart = now
-                            b.state = None
-                            events.append(f"{time.strftime('%H:%M:%S')}  {key}: blok restart, "
-                                          f"kalibrasi diagonal hilang (kirim 'c' lagi)")
-                    b.last_count[typ] = c
-
-                    # --- simpan data terbaru ---
-                    if typ == "KBS4":
-                        b.motion = msg["motion"]
-                        b.euler = msg["euler"]
-                        b.analog = msg["analog"]
-                    else:
-                        b.stable = msg["stable"]
-                        if msg["face"] >= 0:
-                            new = (msg["face"], msg["code"])
-                            if b.state != new:
-                                if b.state is not None:
-                                    events.append(
-                                        f"{time.strftime('%H:%M:%S')}  {key}: "
-                                        f"state {b.state[1]} ({face_name(b.state[0])}) -> "
-                                        f"{new[1]} ({face_name(new[0])})")
-                                    # -- hitung flip / rotasi --#
-                                    if now >= b.ignore_until:
-                                        old_face, old_code = b.state
-                                        new_face, new_code = new
-                                        if new_face != old_face:
-                                            b.flips += 1
-                                            events.append(f"{time.strftime('%H:%M:%S')}  {key}: FLIP " f"{face_name(old_face)} -> {face_name(new_face)}")
-                                        elif old_code in DIAG_ORDER and new_code in DIAG_ORDER and old_code != new_code:
-                                            step = (DIAG_ORDER.index(new_code) - DIAG_ORDER.index(old_code)) % 4
-                                            deg = {1: 90, 2: 180, 3: -90}[step]
-                                            b.rots += abs(deg) // 90
-                                            b.rot_deg += abs(deg)
-                                b.state = new
-
-                    # --- log CSV ---
-                    if writer:
-                        e = msg.get("euler", ("", "", ""))
-                        a = msg.get("analog", ("", "", ""))
-                        writer.writerow([f"{now:.3f}", key, ip, typ, c, msg.get("motion", ""),
-                                         e[0], e[1], e[2], a[0], a[1], a[2],
-                                         msg.get("face", ""), msg.get("code", ""),
-                                         msg.get("stable", "")])
-                        log_file.flush()
+                    e = msg.get("euler", ("", "", ""))
+                    a = msg.get("analog", ("", "", ""))
+                    writer.writerow([f"{now:.3f}", key, ip, typ, c, msg.get("motion", ""),
+                                     e[0], e[1], e[2], a[0], a[1], a[2],
+                                     msg.get("face", ""), msg.get("code", ""),
+                                     msg.get("stable", "")])
+                    log_file.flush()
 
             k = read_key()
             if k:
                 sent = None
                 if k in ("c", "C"):
-                    sent = send_cal(sock, blocks)
+                    sent = send_cal(sock, tracker, now)
                 elif k in ("r", "R"):                       # <-- tambahan: reset hitungan (trial baru)
-                    for b in blocks.values():
-                        b.flips = b.rots = b.rot_deg = 0
-                    events.append(f"{time.strftime('%H:%M:%S')}  penghitung flip/rotasi direset (trial baru)")
+                    tracker.reset_counts()
+                    tracker.note(now, "penghitung flip/rotasi direset (trial baru)")
                 elif k in "123456789":
-                    sent = send_cal(sock, blocks, int(k))
+                    sent = send_cal(sock, tracker, now, int(k))
                 if sent is not None:
-                    for kk in sent:                         # <-- opsional: abaikan state 2 detik
-                        blocks[kk].ignore_until = now + 2.0
-                    events.append(f"{time.strftime('%H:%M:%S')}  perintah kalibrasi dikirim ke: " f"{', '.join(sent) if sent else '(tidak ada blok ber-ID)'}")
+                    tracker.note(now, "perintah kalibrasi dikirim ke: "
+                                 f"{', '.join(sent) if sent else '(tidak ada blok ber-ID)'}")
 
             if not args.raw and now - last_render >= RENDER_PERIOD_S:
                 render(blocks, events, now, args.port, args.log)

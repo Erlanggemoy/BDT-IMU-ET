@@ -18,11 +18,21 @@ load_dotenv(dotenv_path=Path(BASE_DIR) / '.env', override=True)
 # Mode tampilan (default True jika tidak diset)
 DISPLAY_HALF = os.getenv('DISPLAY_HALF', 'true').lower() == 'true'
 NORMAL_PATTERN = os.getenv('NORMAL_PATTERN', 'true').lower() == 'true'
-BUTTON_MODE = os.getenv('BUTTON_MODE', 'false').lower() == 'true'
 HIDE_CAMERA = os.getenv('HIDE_CAMERA', 'false').lower() == 'true'
-SHOW_ROTATION_COUNT = os.getenv('SHOW_ROTATION_COUNT', 'true').lower() == 'true'
 # Kirim file SQL di cron/sql ke PostgreSQL lewat thread latar. false = file tetap ditulis, tidak dikirim.
 ENABLE_DB_SYNC = os.getenv('ENABLE_DB_SYNC', 'true').lower() == 'true'
+
+# Blok IMU (Arduino Nano 33 IoT) lewat UDP: hitungan flip/rotasi per level, tampil di halaman hasil ke-2.
+# Default mati; tanpa IMU aplikasi berjalan seperti biasa.
+ENABLE_IMU = os.getenv('ENABLE_IMU', 'false').lower() == 'true'
+try:
+    IMU_PORT = int(os.getenv('IMU_PORT', '8800'))
+except (ValueError, TypeError):
+    IMU_PORT = 8800
+try:
+    IMU_EXPECTED_BLOCKS = max(1, int(os.getenv('IMU_EXPECTED_BLOCKS', '4')))
+except (ValueError, TypeError):
+    IMU_EXPECTED_BLOCKS = 4
 
 # Jumlah level maksimum (default 8 jika tidak diset atau tidak valid)
 try:
