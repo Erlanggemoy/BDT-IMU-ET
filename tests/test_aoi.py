@@ -139,3 +139,50 @@ def test_set_rects_copies_input():
     rects.clear()
     feed(tr, [(0, 0.3, 0.3), (30_000, 0.3, 0.3)])
     assert tr.dwell["AOI1"] > 0
+
+# ---------------------------------------------------------------- per level
+def test_dwell_dicatat_per_level():
+    tr = make()
+    tr.set_level(1)
+    feed(tr, [(0, 0.1, 0.5), (100_000, 0.1, 0.5), (200_000, 0.1, 0.5)])      # AOI1 0,2 dtk
+    tr.set_level(2)
+    feed(tr, [(300_000, 0.9, 0.5), (400_000, 0.9, 0.5)])                     # AOI2 0,2 dtk (dt pertama 0,1)
+    lv = tr.snapshot_levels()
+    assert lv[1]["AOI1"] == pytest.approx(0.2)
+    assert lv[2]["AOI2"] == pytest.approx(0.2) and lv[2]["AOI1"] == 0
+    assert tr.snapshot()["AOI1"] == pytest.approx(0.2)                  # total tetap dihitung
+
+
+def test_total_sama_dengan_jumlah_per_level():
+    tr = make()
+    for lvl, x in ((1, 0.9), (2, 0.9), (3, 0.1)):
+        tr.set_level(lvl)
+        feed(tr, [(lvl * 1_000_000 + i * 100_000, x, 0.3) for i in range(4)])
+    total = tr.snapshot()
+    lv = tr.snapshot_levels()
+    for name in AOI_NAMES:
+        assert total[name] == pytest.approx(sum(row[name] for row in lv.values()))
+
+
+def test_level_nol_tidak_dicatat_per_level_tapi_masuk_total():
+    tr = make()
+    feed(tr, [(0, 0.9, 0.5), (100_000, 0.9, 0.5)])
+    assert tr.snapshot_levels() == {}
+    assert tr.snapshot()["AOI2"] == pytest.approx(0.1)
+
+
+def test_reset_menghapus_per_level():
+    tr = make()
+    tr.set_level(1)
+    feed(tr, [(0, 0.9, 0.5), (100_000, 0.9, 0.5)])
+    tr.reset()
+    assert tr.snapshot_levels() == {} and tr.level == 0
+
+
+def test_snapshot_levels_adalah_salinan():
+    tr = make()
+    tr.set_level(1)
+    feed(tr, [(0, 0.9, 0.5), (100_000, 0.9, 0.5)])
+    snap = tr.snapshot_levels()
+    snap[1]["AOI2"] = 999
+    assert tr.snapshot_levels()[1]["AOI2"] == pytest.approx(0.1)

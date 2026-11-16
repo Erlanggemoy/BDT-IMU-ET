@@ -22,10 +22,18 @@ class AoiTracker:
         self._rects = {}
         self._prev_ts = None
         self.dwell = {k: 0.0 for k in AOI_NAMES}
+        self.level = 0                  # 0 = durasi per level tidak dicatat
+        self.level_dwell = {}           # level -> {AOI: detik}
 
     def reset(self):
         self._prev_ts = None
         self.dwell = {k: 0.0 for k in AOI_NAMES}
+        self.level = 0
+        self.level_dwell = {}
+
+    def set_level(self, level):
+        """Level aktif untuk catatan per level. 0 = berhenti mencatat per level."""
+        self.level = level
 
     def set_rects(self, rects):
         # Ganti objeknya, jangan ubah dict lama: on_gaze jalan di thread lain.
@@ -43,9 +51,19 @@ class AoiTracker:
             return
         gx = x_norm * self.screen_w
         gy = y_norm * self.screen_h
+        level = self.level
         for name, (x1, y1, x2, y2) in rects.items():
             if x1 <= gx < x2 and y1 <= gy < y2:
                 self.dwell[name] += dt
+                if level > 0:
+                    row = self.level_dwell.get(level)
+                    if row is None:
+                        row = self.level_dwell[level] = {k: 0.0 for k in AOI_NAMES}
+                    row[name] += dt
 
     def snapshot(self):
         return dict(self.dwell)
+
+    def snapshot_levels(self):
+        """{level: {AOI: detik}} untuk level yang pernah tercatat."""
+        return {lvl: dict(row) for lvl, row in list(self.level_dwell.items())}
