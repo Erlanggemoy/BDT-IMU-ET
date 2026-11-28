@@ -37,65 +37,8 @@ model_yolo, _device, USE_BANTAL_MODEL = load_models()
 
 # Random Level
 import random
-face_01 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'LABEL_50x50', '01.png'), cv2.IMREAD_COLOR)
-face_02 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'LABEL_50x50', '02.png'), cv2.IMREAD_COLOR)
-face_03 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'LABEL_50x50', '03.png'), cv2.IMREAD_COLOR)
-face_04 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'LABEL_50x50', '04.png'), cv2.IMREAD_COLOR)
-face_05 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'LABEL_50x50', '05.png'), cv2.IMREAD_COLOR)
-face_06 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'LABEL_50x50', '06.png'), cv2.IMREAD_COLOR)
-
-gray_face_01 = cv2.cvtColor(face_01, cv2.COLOR_BGR2GRAY)
-gray_face_02 = cv2.cvtColor(face_02, cv2.COLOR_BGR2GRAY)
-gray_face_03 = cv2.cvtColor(face_03, cv2.COLOR_BGR2GRAY)
-gray_face_04 = cv2.cvtColor(face_04, cv2.COLOR_BGR2GRAY)
-gray_face_05 = cv2.cvtColor(face_05, cv2.COLOR_BGR2GRAY)
-gray_face_06 = cv2.cvtColor(face_06, cv2.COLOR_BGR2GRAY)
-
-ret_01, mask_face_01 = cv2.threshold(gray_face_01, 1, 255, cv2.THRESH_BINARY)
-ret_02, mask_face_02 = cv2.threshold(gray_face_02, 1, 255, cv2.THRESH_BINARY)
-ret_03, mask_face_03 = cv2.threshold(gray_face_03, 1, 255, cv2.THRESH_BINARY)
-ret_04, mask_face_04 = cv2.threshold(gray_face_04, 1, 255, cv2.THRESH_BINARY)
-ret_05, mask_face_05 = cv2.threshold(gray_face_05, 1, 255, cv2.THRESH_BINARY)
-ret_06, mask_face_06 = cv2.threshold(gray_face_06, 1, 255, cv2.THRESH_BINARY)
-
-img_00 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'TEST_100x100', '00.jpg'))
-img_01 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'TEST_100x100', '01.jpg'))
-img_02 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'TEST_100x100', '02.jpg'))
-img_03 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'TEST_100x100', '03.jpg'))
-img_04 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'TEST_100x100', '04.jpg'))
-img_05 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'TEST_100x100', '05.jpg'))
-img_06 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'TEST_100x100', '06.jpg'))
-img_07 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'TEST_100x100', '07.jpg'))
-img_08 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'TEST_100x100', '08.jpg'))
-img_09 = cv2.imread(os.path.join(BASE_DIR, 'FILES', 'TEST_100x100', '09.jpg'))
-
-gray_img_00 = cv2.cvtColor(img_00, cv2.COLOR_BGR2GRAY)
-gray_img_01 = cv2.cvtColor(img_01, cv2.COLOR_BGR2GRAY)
-gray_img_02 = cv2.cvtColor(img_02, cv2.COLOR_BGR2GRAY)
-gray_img_03 = cv2.cvtColor(img_03, cv2.COLOR_BGR2GRAY)
-gray_img_04 = cv2.cvtColor(img_04, cv2.COLOR_BGR2GRAY)
-gray_img_05 = cv2.cvtColor(img_05, cv2.COLOR_BGR2GRAY)
-gray_img_06 = cv2.cvtColor(img_06, cv2.COLOR_BGR2GRAY)
-gray_img_07 = cv2.cvtColor(img_07, cv2.COLOR_BGR2GRAY)
-gray_img_08 = cv2.cvtColor(img_08, cv2.COLOR_BGR2GRAY)
-gray_img_09 = cv2.cvtColor(img_09, cv2.COLOR_BGR2GRAY)
-
-ret_img_00, mask_img_00 = cv2.threshold(gray_img_00, 1, 255, cv2.THRESH_BINARY)
-ret_img_01, mask_img_01 = cv2.threshold(gray_img_01, 1, 255, cv2.THRESH_BINARY)
-ret_img_02, mask_img_02 = cv2.threshold(gray_img_02, 1, 255, cv2.THRESH_BINARY)
-ret_img_03, mask_img_03 = cv2.threshold(gray_img_03, 1, 255, cv2.THRESH_BINARY)
-ret_img_04, mask_img_04 = cv2.threshold(gray_img_04, 1, 255, cv2.THRESH_BINARY)
-ret_img_05, mask_img_05 = cv2.threshold(gray_img_05, 1, 255, cv2.THRESH_BINARY)
-ret_img_06, mask_img_06 = cv2.threshold(gray_img_06, 1, 255, cv2.THRESH_BINARY)
-ret_img_07, mask_img_07 = cv2.threshold(gray_img_07, 1, 255, cv2.THRESH_BINARY)
-ret_img_08, mask_img_08 = cv2.threshold(gray_img_08, 1, 255, cv2.THRESH_BINARY)
-ret_img_09, mask_img_09 = cv2.threshold(gray_img_09, 1, 255, cv2.THRESH_BINARY)
-
-FACE_OVERLAYS = {
-    1: (mask_face_01, face_01), 2: (mask_face_02, face_02),
-    3: (mask_face_03, face_03), 4: (mask_face_04, face_04),
-    5: (mask_face_05, face_05), 6: (mask_face_06, face_06),
-}
+from assets import load_face_overlays
+FACE_OVERLAYS = load_face_overlays()      # label sisi balok di preview kamera
 
 
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Database Sync
