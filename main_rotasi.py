@@ -9,7 +9,7 @@ import threading
 import traceback
 from pathlib import Path
 from config import (
-    BASE_DIR, DISPLAY_HALF, HIDE_CAMERA, ENABLE_DB_SYNC,
+    BASE_DIR, DISPLAY_HALF, HIDE_CAMERA,
     ENABLE_IMU, IMU_PORT, IMU_EXPECTED_BLOCKS, SHOW_COGNITIVE_AGE,
     MAX_LEVEL, LEVEL_COUNT, COUNTDOWN_SECONDS, CUSTOM_LEVELS, LEVEL_PATHS, LEVEL_ANSWERS,
 )  # config memuat .env: harus diimpor sebelum modul lain yang membaca env (mis. audio)
@@ -99,85 +99,10 @@ FACE_OVERLAYS = {
 }
 
 
-#>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Connect to Database Server 
-  
-# PostgreSQL Setup
-import psycopg2
+#>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Database Sync
 
-def get_db_connection():
-    """Create and return a PostgreSQL database connection using environment variables."""
-    try:
-        # Get database configuration from environment variables
-        db_config = {
-            'dbname': os.getenv('DB_DATABASE'),
-            'user': os.getenv('DB_USERNAME'),
-            'password': os.getenv('DB_PASSWORD'),
-            'host': os.getenv('DB_HOST'),
-            'port': os.getenv('DB_PORT')
-        }
-        
-        # Establish connection
-        conn = psycopg2.connect(**db_config)
-        conn.autocommit = True
-        
-        # Set timezone to UTC+7 (Western Indonesia Time)
-        with conn.cursor() as cursor:
-            cursor.execute("SET timezone = 'Asia/Jakarta';")
-            
-        print(">>> PostgreSQL database connected successfully.")
-        print(">>> Timezone set to Asia/Jakarta (UTC+7)")
-        return conn
-        
-    except Exception as e:
-        print(">>> Error connecting to PostgreSQL database:")
-        print(f"Error: {e}")
-        return None
-
-# Example usage:
-# conn = get_db_connection()
-# if conn:
-#     with conn.cursor() as cursor:
-#         cursor.execute("SELECT version();")
-#         db_version = cursor.fetchone()
-#         print(f"PostgreSQL database version: {db_version[0]}")
-#     conn.close()
-
-
-#>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> SQL File Executor Background Thread
-
-# Background thread untuk auto-execute SQL files yang di-generate oleh aplikasi
-def sql_executor_worker():
-    """Background worker yang berjalan setiap 5 detik untuk execute SQL files"""
-    try:
-        # Import SQL executor module
-        import sys
-        sys.path.insert(0, os.path.join(BASE_DIR, 'cron'))
-        from execute_sql import process_sql_files
-        
-        while True:
-            try:
-                # Process SQL files dengan silent mode (no log jika tidak ada file)
-                sql_dir = Path(BASE_DIR) / 'cron' / 'sql'
-                if sql_dir.exists() and list(sql_dir.glob('*.sql')):
-                    # Ada file SQL, process
-                    process_sql_files(get_db_connection_func=get_db_connection, sql_dir=sql_dir)
-                # Sleep 5 detik sebelum check lagi
-                time.sleep(5)
-            except Exception as e:
-                print(f">>> SQL Executor error: {e}")
-                time.sleep(5)  # Tetap sleep meskipun error
-    except Exception as e:
-        print(f">>> SQL Executor thread failed to start: {e}")
-        import traceback
-        traceback.print_exc()
-
-# Start SQL executor thread saat aplikasi dimulai
-if ENABLE_DB_SYNC:
-    sql_executor_thread = threading.Thread(target=sql_executor_worker, daemon=True, name="SQLExecutor")
-    sql_executor_thread.start()
-    print(">>> SQL Executor background thread started (checking every 5 seconds)")
-else:
-    print(">>> SQL Executor disabled (ENABLE_DB_SYNC=false). File SQL tetap ditulis ke cron/sql.")
+from db_sync import start_sql_executor
+sql_executor_thread = start_sql_executor()
 
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Text to  
 
