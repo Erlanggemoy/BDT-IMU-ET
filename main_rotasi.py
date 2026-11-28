@@ -140,169 +140,19 @@ import cv2
 customtkinter.set_appearance_mode("System")         # Modes: "System" (standard), "Dark", "Light"
 customtkinter.set_default_color_theme("dark-blue")  # Themes: "blue" (standard), "green", "dark-blue"
 
-# Input Data
-nick_name       = "NULL"
-gender_code     = "NULL"
-age_range_code  = "NULL"
+from player_input import ask_player
 
-class MyTextboxFrame(customtkinter.CTkFrame):
-    def __init__(self, master, title, values, scale=1.0):
-        super().__init__(master)
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(1, weight=1)
-        self.values = values
-        self.title = title
-
-        self.title = customtkinter.CTkLabel(self, text=self.title, fg_color="gray", text_color="white", font=("Helvetica", int(30 * scale)), corner_radius=6)
-        self.title.grid(row=0, column=0, padx=10, pady=(10, 0), sticky="ew")
-
-        self.textbox = customtkinter.CTkTextbox(master=self, width=100, height=10, corner_radius=0, font=("Helvetica", int(50 * scale)))
-        self.textbox.grid(row=1, column=0, padx=10, pady=(10, 10), sticky="nsew")
-
-    def get(self):
-        str_name = self.textbox.get('0.0', '10.0')
-        str_name = str_name.rstrip()
-        return str_name
-
-
-class MyRadiobuttonFrame(customtkinter.CTkFrame):
-    def __init__(self, master, title, values, scale=1.0):
-        super().__init__(master)
-        self.grid_columnconfigure(0, weight=1)
-        self.values = values
-        self.title = title
-        self.radiobuttons = []
-        self.variable = customtkinter.StringVar(value="")
-
-        self.title = customtkinter.CTkLabel(self, text=self.title, fg_color="gray", text_color="white", font=("Helvetica", int(30 * scale)), corner_radius=6)
-        self.title.grid(row=0, column=0, padx=10, pady=(10, 0), sticky="ew")
-
-        for i, value in enumerate(self.values):
-            self.grid_rowconfigure(i + 1, weight=1)
-            radiobutton = customtkinter.CTkRadioButton(
-                self, text=value, value=value, variable=self.variable, font=("Helvetica", int(30 * scale)),
-                radiobutton_width=int(22 * scale), radiobutton_height=int(22 * scale))
-            radiobutton.grid(row=i + 1, column=0, padx=10, pady=(10, 0), sticky="w")
-            self.radiobuttons.append(radiobutton)
-
-    def get(self):
-        return self.variable.get()
-
-    def set(self, value):
-        self.variable.set(value)
-
-
-class App_Input(customtkinter.CTk): #CTkToplevel
-    def __init__(self):
-        super().__init__()
-        self.submitted = False          # True bila pemain menekan SUBMIT (bukan menutup jendela)
-
-        self.title("User Input")
-
-        # Layar penuh (maximized); form di tengah, lebar setengah layar, font mengikuti tinggi layar
-        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        self.geometry(f"{sw}x{sh}+0+0")
-        self.after(0, self._maximize)
-        scale = max(0.9, min(2.5, sh / 1080 * 1.4))
-
-        # from AppOpener import open
-        # open("on-screen keyboard")
-
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(0, weight=1)
-
-        form = customtkinter.CTkFrame(self, width=int(sw * 0.5), height=int(sh * 0.6), fg_color="transparent")
-        form.grid(row=0, column=0)          # tanpa sticky: berada di tengah layar
-        form.grid_propagate(False)
-        form.grid_columnconfigure((0, 1), weight=1, uniform="col")
-        form.grid_rowconfigure(0, weight=3)
-        form.grid_rowconfigure(1, weight=4)
-        form.grid_rowconfigure(2, weight=1)
-
-        self.textbox_frame_0 = MyTextboxFrame(form, "Nick Name", values=" ", scale=scale)
-        self.textbox_frame_0.grid(row=0, column=0, padx=10, columnspan=2, pady=(5, 0), sticky="nsew")
-
-        self.textbox_frame_1 = MyTextboxFrame(form, "Age", values=" ", scale=scale)
-        self.textbox_frame_1.grid(row=1, column=0, padx=10, pady=(10, 0), sticky="nsew")
-
-        self.radiobutton_frame_0 = MyRadiobuttonFrame(form, "Gender", values=["male", "female"], scale=scale)
-        self.radiobutton_frame_0.grid(row=1, column=1, padx=(0, 10), pady=(10, 0), sticky="nsew")
-
-        self.button = customtkinter.CTkButton(form, text="SUBMIT", command=self.button_callback,
-                                              font=("Helvetica", int(30 * scale)), height=int(40 * scale))
-        self.button.grid(row=2, column=0, padx=10, pady=10, sticky="ew", columnspan=2)
-
-    def _maximize(self):
-        try:
-            self.state('zoomed')            # Windows
-        except Exception:
-            try:
-                self.attributes('-zoomed', True)    # Linux
-            except Exception:
-                pass
-
-    def report_callback_exception(self, exc, val, tb):
-        """Capture tkinter callback exceptions with full traceback."""
-        log_exception("Tk callback exception (App_Input)", exc, val, tb)
-
-    def button_callback(self):
-        import tkinter.messagebox as messagebox
-        try:
-            # Get values from UI
-            name = self.textbox_frame_0.get().strip()
-            age = self.textbox_frame_1.get().strip()
-            gender = self.radiobutton_frame_0.get()
-
-            # Input validation
-            if not name:
-                raise ValueError("Nama tidak boleh kosong")
-            if not age.isdigit():
-                raise ValueError("Usia harus berupa angka")
-            if not gender:
-                raise ValueError("Silakan pilih jenis kelamin")
-
-            # Convert age to integer
-            age_int = int(age)
-            
-            # Debug print
-            print("Name   :", name)
-            print("Age    :", age_int)
-            print("Gender :", gender)
-
-            # Set global variables
-            global nick_name, gender_code, age_range_code
-            nick_name = name
-            age_range_code = age_int #str(age_int)  # Store as string if needed for display
-            gender_code = gender
-
-            # Close the window
-            self.submitted = True
-            self.destroy()
-
-        except ValueError as e:
-            # Show error message to user
-            messagebox.showerror("Input Error", str(e))
-        except Exception as e:
-            print(f"Unexpected error: {e}")
-            messagebox.showerror("Error", "Terjadi kesalahan saat memproses input")
-        
-
-def ask_player():
-    """Tampilkan form input pemain. True bila SUBMIT ditekan (data masuk ke variabel global)."""
-    form = App_Input()
-    form.mainloop()
-    return form.submitted
-
-
+# Data pemain dari form input (dipakai TimeIn)
 try:
-    player_ready = ask_player()
+    player = ask_player()
 except Exception:
     print(">>> Failed while running input window. Full traceback:")
     traceback.print_exc()
     raise SystemExit(1)
-if not player_ready:
+if player is None:
     print(">>> Form input ditutup tanpa SUBMIT. Keluar.")
     raise SystemExit(0)
+nick_name, age_range_code, gender_code = player
 
 
 
@@ -2296,7 +2146,9 @@ if __name__ == "__main__":
         action = "retry"
         while action in ("retry", "change_player"):
             if action == "change_player":
-                ask_player()        # dibatalkan (tanpa SUBMIT) -> pemain sebelumnya tetap dipakai
+                player = ask_player()
+                if player is not None:      # dibatalkan (tanpa SUBMIT) -> pemain sebelumnya tetap dipakai
+                    nick_name, age_range_code, gender_code = player
             app = TimeIn()
             app.after(0, lambda: app.state('zoomed'))
             app.mainloop()
