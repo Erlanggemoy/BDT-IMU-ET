@@ -119,7 +119,14 @@ def main():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-    sock.bind(("", args.port))
+    try:
+        sock.bind(("", args.port))
+    except OSError as e:
+        sys.exit(f"Port UDP {args.port} tidak bisa dibuka: {e}\n"
+                 f"Biasanya port ini sedang dipakai program lain, misalnya main_rotasi.py "
+                 f"(ENABLE_IMU=true) atau bdt_receiver.py lain.\n"
+                 f"Tutup program itu dulu. Saat aplikasi berjalan, status IMU dan hitungan flip/rotasi "
+                 f"bisa dilihat di Pre-game settings dan Detection Check.")
     sock.settimeout(0.05)
 
     log_file = writer = None

@@ -1225,13 +1225,19 @@ class TimeIn(customtkinter.CTk):
         if st["known"] == 0:
             text, color = "IMU: belum ada paket masuk", BAD_COLOR
         else:
-            text = f"IMU: {st['online']}/{st['expected']} blok online\n{st['ready']} sisi terbaca"
+            text = f"IMU: {st['online']}/{st['expected']} blok online"
             if st["online"] >= st["expected"] and st["ready"] >= st["expected"]:
                 color = OK_COLOR
             elif st["online"] > 0:
                 color = WARN_COLOR
             else:
                 color = BAD_COLOR
+            if st["online_keys"]:
+                text += "\nAktif: " + ", ".join(st["online_keys"])
+            if st["no_face_keys"]:
+                text += "\nSisi belum terbaca: " + ", ".join(st["no_face_keys"])
+        if st["inactive_keys"]:
+            text += "\nTidak aktif: " + ", ".join(st["inactive_keys"])
         if st["cal_result"]:
             text += "\nKalibrasi: " + " ".join(
                 f"{k}:{'OK' if r == 0 else 'GAGAL'}" for k, r in sorted(st["cal_result"].items()))

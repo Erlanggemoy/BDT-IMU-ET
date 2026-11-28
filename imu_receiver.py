@@ -245,8 +245,14 @@ class ImuTracker:
             online = [k for k, b in self.blocks.items() if now - b.last_seen < self.offline_s]
             offline = [k for k in self.blocks if k not in online]
             ready = [k for k in online if self.blocks[k].state is not None]
+            # blok yang diharapkan (B1..B<expected>) tetapi tidak online, ditambah blok lain yang offline
+            expected_ids = [f"B{i}" for i in range(1, self.expected + 1)]
+            inactive = [k for k in expected_ids if k not in online] +                        [k for k in sorted(offline) if k not in expected_ids]
             return {"expected": self.expected, "known": len(self.blocks),
                     "online": len(online), "ready": len(ready),
+                    "online_keys": sorted(online),
+                    "no_face_keys": sorted(k for k in online if k not in ready),
+                    "inactive_keys": inactive,
                     "offline": sorted(offline), "cal_result": dict(self.cal_result)}
 
     def snapshot(self, now, n_moves=6):

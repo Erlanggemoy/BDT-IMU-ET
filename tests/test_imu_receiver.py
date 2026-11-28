@@ -224,6 +224,26 @@ def test_status_online_offline_dan_siap():
     assert st["online"] == 0 and len(st["offline"]) == 2
 
 
+def test_status_daftar_blok_aktif_dan_tidak_aktif():
+    t = ImuTracker(expected_blocks=4)
+    Feeder(t, 1, "10.0.0.1").send(0, 6)
+    Feeder(t, 2, "10.0.0.2").send(0, 6)
+    t.feed(kbs5(4, 1, -1, 0), "10.0.0.4", 100.2)     # online, sisi belum terbaca
+    st = t.status(100.5)
+    assert st["online_keys"] == ["B1", "B2", "B4"]
+    assert st["no_face_keys"] == ["B4"]
+    assert st["inactive_keys"] == ["B3"]                 # tidak pernah terdeteksi
+    st = t.status(200.0)                                 # semua offline
+    assert st["online_keys"] == [] and st["inactive_keys"] == ["B1", "B2", "B3", "B4"]
+
+
+def test_status_blok_di_luar_rentang_ikut_dilaporkan_bila_offline():
+    t = ImuTracker(expected_blocks=2)
+    Feeder(t, 7, "10.0.0.7").send(0, 6)
+    st = t.status(200.0)
+    assert st["inactive_keys"] == ["B1", "B2", "B7"]
+
+
 def test_poll_mencatat_blok_offline_hanya_saat_tes():
     t = ImuTracker()
     f = Feeder(t)
