@@ -1,12 +1,10 @@
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Import
 
 import cv2                                                                        
-import os
 import random
 import time
 import traceback
 from config import (
-    BASE_DIR, DISPLAY_HALF, HIDE_CAMERA,
     ENABLE_IMU, IMU_PORT, IMU_EXPECTED_BLOCKS,
     YOLO_SKIP_FRAMES, MEDIAPIPE_SKIP_FRAMES, DEBUG_MODE,
     MAX_LEVEL, LEVEL_COUNT, COUNTDOWN_SECONDS, CUSTOM_LEVELS, LEVEL_PATHS,
@@ -22,6 +20,7 @@ from export_xlsx import export_xlsx
 from sql_export import write_participant_sql
 from result_pages import ResultPagesMixin
 from camera_pipeline import CameraPipelineMixin, mp_hands
+from game_layout import GameLayoutMixin, add_block_grid
 from results import append_session, make_session_row
 
 from logging_setup import install_exception_hooks, log_exception
@@ -46,7 +45,7 @@ sql_executor_thread = start_sql_executor()
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Setup GUI Input 
 
 import customtkinter
-from PIL import Image, ImageDraw
+from PIL import Image
 import cv2
 
 customtkinter.set_appearance_mode("System")         # Modes: "System" (standard), "Dark", "Light"
@@ -86,54 +85,14 @@ from camera_settings import camera_settings
 
 print(">>> Start Test ...")
 
-class TextFrame(customtkinter.CTkFrame):
-    
-    def __init__(self, master, title): #, values
-        super().__init__(master)
-        self.grid_columnconfigure(0, weight=1)
-        self.title = title
-        self.title = customtkinter.CTkLabel(self, text=self.title, fg_color="gray30", corner_radius=6)
-        self.title.grid(row=0, column=0, padx=10, pady=(10, 0), sticky="ew")
-
-    def get(self):
-        return self.variable.get()
-
-
-
-class ImageFrame(customtkinter.CTkFrame):
-
-    def __init__(self, master, title):
-        super().__init__(master)
-        self.grid_columnconfigure(0, weight=1)
-        self.title = title
-        self.title = customtkinter.CTkLabel(self, text=self.title, corner_radius=6) #fg_color="gray30",
-        self.title.grid(row=0, column=0, padx=10, pady=(10, 0), sticky="ew")
-
-    def get(self):
-        return self.variable.get()
-
-
-
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Dialogs
 
 from dialogs import CameraSettingsDialog, DetectionCheckDialog, OK_COLOR, BAD_COLOR, WARN_COLOR
 
-def add_block_grid(img):
-    """Salinan gambar soal dengan border hitam dan garis silang di tengah (batas kuadran B1-B4)."""
-    img = img.convert("RGB")
-    w, h = img.size
-    t = max(3, min(w, h) // 150)
-    d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, w - 1, h - 1], outline="black", width=t)
-    d.rectangle([w // 2 - t // 2, 0, w // 2 - t // 2 + t - 1, h - 1], fill="black")
-    d.rectangle([0, h // 2 - t // 2, w - 1, h // 2 - t // 2 + t - 1], fill="black")
-    return img
-
-
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Rotation Counter
 
 
-class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
+class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
 
     def report_callback_exception(self, exc, val, tb):
         """Capture tkinter callback exceptions with full traceback."""
@@ -143,6 +102,9 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
 
         super().__init__()
         self.title("Block Design Test")
+        self.nick_name = nick_name              # pemain dari form input (dipakai layout dan hasil)
+        self.gender_code = gender_code
+        self.age_range_code = age_range_code
 
         self._build_containers()
         self._build_design_section()
@@ -159,222 +121,6 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
         self.preload_level_images()
         self.after(200, self.streaming)
 
-    def _build_containers(self):
-        """Ukuran jendela, top_container dan content_container (mode setengah/penuh layar)."""
-        # Set window size based on display mode
-        if DISPLAY_HALF:
-            self.geometry("960x560")
-        else:
-            self.geometry("1200x800")  # Larger window for full display mode
-        
-        # Configure main grid with different weights based on display mode
-        if DISPLAY_HALF:
-            # Half display mode (4:1 ratio for top:bottom)
-            self.grid_rowconfigure(0, weight=4)  # Top part (larger portion)
-            self.grid_rowconfigure(1, weight=1)  # Bottom part (smaller portion)
-            self.grid_columnconfigure(0, weight=1)
-            self.grid_columnconfigure(1, weight=1)
-            
-            # Create a container for the top half
-            self.top_container = customtkinter.CTkFrame(self)
-            self.top_container.grid(row=0, column=0, columnspan=2, sticky="nsew", pady=(0, 150))
-            self.top_container.grid_columnconfigure(0, weight=1)
-            self.top_container.grid_columnconfigure(1, weight=1)
-            self.top_container.grid_rowconfigure(0, weight=1)
-            self.top_container.grid_rowconfigure(1, weight=0)  # For the button row
-            
-            # Content container for half display
-            self.content_container = customtkinter.CTkFrame(self.top_container)
-            self.content_container.grid(row=0, column=0, columnspan=2, sticky="nsew")
-            self.content_container.grid_columnconfigure(0, weight=1)
-            self.content_container.grid_columnconfigure(1, weight=1)
-            self.content_container.grid_rowconfigure(0, weight=1)
-        else:
-            # Full display mode (use full window)
-            self.grid_rowconfigure(0, weight=1)
-            self.grid_columnconfigure(0, weight=1)
-            self.grid_columnconfigure(1, weight=1)
-            
-            # Main container for full display
-            self.top_container = customtkinter.CTkFrame(self)
-            self.top_container.grid(row=0, column=0, columnspan=2, sticky="nsew", padx=10, pady=10)
-            self.top_container.grid_columnconfigure(0, weight=1)
-            self.top_container.grid_columnconfigure(1, weight=1)
-            self.top_container.grid_rowconfigure(0, weight=1)
-            
-            # Content container for full display
-            self.content_container = customtkinter.CTkFrame(self.top_container)
-            self.content_container.grid(row=0, column=0, columnspan=2, sticky="nsew")
-            self.content_container.grid_columnconfigure(0, weight=1)
-            self.content_container.grid_columnconfigure(1, weight=1)
-            self.content_container.grid_rowconfigure(0, weight=1)
-
-    def _build_design_section(self):
-        """Kolom kiri: timer dan gambar soal."""
-        # --------------------------------------------------- Design Section
-
-        # Left side container for timer and design
-        self.left_side = customtkinter.CTkFrame(self.content_container)
-        
-        # If camera is hidden, center the left_side by using columnspan
-        if HIDE_CAMERA:
-            # Center the design section by spanning both columns
-            if DISPLAY_HALF:
-                self.left_side.grid(row=0, column=0, columnspan=2, sticky="", padx=10, pady=10)
-            else:
-                self.left_side.grid(row=0, column=0, columnspan=2, sticky="", padx=20, pady=20)
-        else:
-            # Normal layout with camera on the right
-            if DISPLAY_HALF:
-                self.left_side.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
-            else:
-                self.left_side.grid(row=0, column=0, sticky="nsew", padx=20, pady=20)
-            
-        self.left_side.grid_rowconfigure(1, weight=1)
-        self.left_side.grid_columnconfigure(1, weight=1)
-
-        # Timer frame on the left side
-        timer_width = 120 if DISPLAY_HALF else 150
-        timer_font_size = 30 if DISPLAY_HALF else 36
-        
-        self.timer_frame = customtkinter.CTkFrame(self.left_side, corner_radius=6, fg_color="gray30", width=timer_width)
-        self.timer_frame.grid(row=0, column=0, rowspan=2, padx=(0, 10), pady=10, sticky="ns")
-        self.timer_frame.pack_propagate(False)
-        
-        # Timer label with larger font
-        self.timer_label = customtkinter.CTkLabel(
-            self.timer_frame, 
-            text="00:00.00", 
-            font=("Helvetica", timer_font_size, "bold"),
-            text_color="white"
-        )
-        self.timer_label.pack(expand=True, fill="both")
-        self.timer_running = False
-        self.start_time = 0
-
-        # Configure column weights for left_side (block design) and content_container (camera)
-        self.left_side.grid_columnconfigure(1, weight=1)  # Block design column
-        
-        if not HIDE_CAMERA:
-            self.content_container.grid_columnconfigure(1, weight=3)  # Camera column (3x wider than block design)
-        else:
-            # When camera is hidden, make both columns equal weight for centering
-            self.content_container.grid_columnconfigure(0, weight=1)
-            self.content_container.grid_columnconfigure(1, weight=1)
-
-        # Design frames next to the timer
-        self.design_frame_0 = TextFrame(self.left_side, "Block Design")
-        self.design_frame_0.grid(row=0, column=1, padx=0, pady=(0, 5), sticky="nsew")
-
-        self.design_frame_1 = ImageFrame(self.left_side, "")
-        self.design_frame_1.grid(row=1, column=1, padx=0, pady=0, sticky="nsew")
-        self.design_frame_1.grid_propagate(False)
-
-    def _build_camera_section(self):
-        """Kolom kanan: preview kamera (kecuali HIDE_CAMERA), plus gambar soal awal."""
-        # --------------------------------------------------- Camera Section
-
-        # Only create camera section if HIDE_CAMERA is False
-        if not HIDE_CAMERA:
-            camera_padx = 10 if DISPLAY_HALF else 20
-            camera_pady = (40, 10) if DISPLAY_HALF else (50, 20)
-            
-            self.video_frame_0 = TextFrame(self.content_container, "Upper Table Camera")
-            self.video_frame_0.grid(row=0, column=1, padx=camera_padx, pady=0, sticky="nsew")
-            
-            self.video_frame_1 = ImageFrame(self.content_container, "")
-            self.video_frame_1.grid(row=0, column=1, padx=camera_padx, pady=camera_pady, sticky="nsew")
-            self.video_frame_1.grid_propagate(False)
-        else:
-            # Camera hidden - set to None
-            self.video_frame_0 = None
-            self.video_frame_1 = None
-            print(">>> HIDE_CAMERA enabled - Camera section hidden")
-        
-        # Adjust image sizes to fit the frames
-        if DISPLAY_HALF:
-            self.frame_width = 400
-            self.frame_height = 400
-        else:
-            self.frame_width = 600
-            self.frame_height = 600
-        
-        # Load and resize the initial image
-        IMAGE_PATH = os.path.join(BASE_DIR, 'FILES', 'TEST_1000x1000', '0Bx.jpg')
-        self.image = customtkinter.CTkImage(
-            light_image=Image.open(IMAGE_PATH).resize((self.frame_width, self.frame_height), Image.Resampling.LANCZOS),
-            size=(self.frame_width, self.frame_height)
-        )
-        # Create the label once and store it as an instance variable
-        self.image_label = customtkinter.CTkLabel(master=self.design_frame_1, text='')
-        self.image_label.pack(expand=True, fill="both")
-        self.image_label.configure(image=self.image)
-
-        # Camera label - Configure grid for video_frame_1 (only if camera not hidden)
-        if not HIDE_CAMERA:
-            self.video_frame_1.grid_rowconfigure(0, weight=1)
-            self.video_frame_1.grid_columnconfigure(0, weight=1)
-            
-            # Create camera label with grid
-            self.camera = customtkinter.CTkLabel(self.video_frame_1, text="", anchor="center")
-            self.camera.grid(row=0, column=0, sticky="nsew")
-        else:
-            # Camera hidden - set to None
-            self.camera = None
-
-    def _build_controls(self):
-        """Tombol START, panel kanan atas (pemain + pengaturan), dan bottom_container."""
-        # Add the start button
-        button_font_size = 30 if DISPLAY_HALF else 36
-        button_pady = 10 if DISPLAY_HALF else 20
-        
-        self.button_0 = customtkinter.CTkButton(
-            self.top_container, 
-            text="(START)", 
-            font=("Helvetica", button_font_size), 
-            command=self.button_0_callback
-        )
-        if DISPLAY_HALF:
-            self.button_0.grid(row=1, column=0, columnspan=2, padx=20, pady=button_pady, sticky="ew")
-        else:
-            # In full mode, place the button at the bottom of the left panel
-            self.button_0.grid(row=2, column=0, columnspan=2, padx=20, pady=button_pady, sticky="ew")
-
-        # Panel kanan atas (hanya tampil sebelum tes dimulai): pemain aktif + tombol pengaturan
-        self.side_panel = customtkinter.CTkFrame(self.top_container, fg_color="transparent")
-        self.side_panel.place(relx=1.0, x=-12, y=8, anchor="ne")
-        self.player_label = customtkinter.CTkLabel(
-            self.side_panel, text=f"Pemain: {nick_name}\n{age_range_code} th · {gender_code}",
-            wraplength=170, justify="left", fg_color="gray20", corner_radius=6,
-            font=("Helvetica", 13, "bold"))
-        self.player_label.pack(anchor="e", pady=(0, 6), ipadx=6, ipady=2)
-        self.button_player = customtkinter.CTkButton(
-            self.side_panel, text="Register / Masuk", width=140, height=32,
-            fg_color="gray30", hover_color="gray40", command=self.change_player
-        )
-        self.button_player.pack(anchor="e", pady=(0, 6))
-        self.button_lb = customtkinter.CTkButton(
-            self.side_panel, text="Leaderboard", width=140, height=32,
-            fg_color="gray30", hover_color="gray40", command=self.open_leaderboard
-        )
-        self.button_lb.pack(anchor="e", pady=(0, 6))
-        self.button_cam = customtkinter.CTkButton(
-            self.side_panel, text="Camera Settings", width=140, height=32,
-            fg_color="gray30", hover_color="gray40", command=self.open_camera_settings
-        )
-        self.button_cam.pack(anchor="e", pady=(0, 6))
-        self.button_check = customtkinter.CTkButton(
-            self.side_panel, text="Detection Check", width=140, height=32,
-            fg_color="gray30", hover_color="gray40", command=self.open_detection_check
-        )
-        self.button_check.pack(anchor="e", pady=(0, 6))
-        self.side_panel.lift()
-
-        # Bottom container (only used in half display mode)
-        if DISPLAY_HALF:
-            self.bottom_container = customtkinter.CTkFrame(self)
-            self.bottom_container.grid(row=1, column=0, columnspan=2, sticky="nsew")
-
     def _init_session_state(self):
         """Data sesi: waktu per level, pemain, status halaman hasil, tombol Enter."""
 
@@ -387,9 +133,6 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
 
         self.cognitive_age_list = []
 
-        self.nick_name = nick_name
-        self.gender_code = gender_code
-        self.age_range_code = age_range_code
 
         self.retry_button = None
         self.leaderboard_page = None
@@ -453,7 +196,7 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
         """Eye tracker, titik tatapan di layar, dan AOI."""
         self.et = EyeTrackerHandler(
             on_gaze=self._on_gaze_update,
-            on_status_change=lambda s: print(f"[EyeTracker] {s}")
+            on_status_change=None       # status sudah dicetak oleh EyeTrackerHandler sendiri
         )
         self.et.connect()
 
@@ -757,76 +500,6 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
 
         tick(int(seconds))
 
-    def build_game_layout(self):
-        # lepas ruang terbuang
-        self.top_container.grid_configure(pady=0)
-        if DISPLAY_HALF:
-            self.bottom_container.grid_remove()
-            self.grid_rowconfigure(0, weight=1)
-            self.grid_rowconfigure(1, weight=0)
-
-        # sembunyikan layout pra-game + kamera
-        self.left_side.grid_remove()
-        if self.video_frame_0 is not None:
-            self.video_frame_0.grid_remove()
-            self.video_frame_1.grid_remove()
-
-        # frame in-game: 2 kolom sama lebar
-        self.game_frame = customtkinter.CTkFrame(self.content_container, fg_color="white")
-        self.game_frame.grid(row=0, column=0, columnspan=2, sticky="nsew")
-        self.game_frame.grid_columnconfigure(0, weight=1, uniform="half")
-        self.game_frame.grid_columnconfigure(1, weight=1, uniform="half")
-        self.game_frame.grid_rowconfigure(0, weight=1)
-
-        # AOI 1 (kiri)
-        self.aoi1_frame = customtkinter.CTkFrame(self.game_frame, fg_color="white")
-        self.aoi1_frame.grid(row=0, column=0, sticky="nsew")
-        self.aoi1_frame.grid_rowconfigure(0, weight=1)
-        self.aoi1_frame.grid_columnconfigure(0, weight=1)
-
-        # AOI 2 (kanan) + frame dalam untuk label Level dan gambar soal
-        self.aoi2_frame = customtkinter.CTkFrame(self.game_frame, fg_color="white")
-        self.aoi2_frame.grid(row=0, column=1, sticky="nsew")
-        self.aoi2_frame.grid_columnconfigure(0, weight=1)
-        self.aoi2_frame.grid_rowconfigure(0, weight=1)
-
-        self.right_inner = customtkinter.CTkFrame(self.aoi2_frame, fg_color="transparent")
-        self.right_inner.grid(row=0, column=0)
-
-        # hitung ukuran dari ruang yang tersedia (frame masih kosong di titik ini)
-        self.update_idletasks()
-        w2, h2 = self.aoi2_frame.winfo_width(), self.aoi2_frame.winfo_height()
-        size = max(int(min(w2 * 0.9, (h2 - 90) * 0.95)), 200)
-        self.frame_width = self.frame_height = size
-
-        self.cached_level_images.clear()
-        self.preload_level_images()
-
-        w1, h1 = self.aoi1_frame.winfo_width(), self.aoi1_frame.winfo_height()
-        tw = max(int(min(w1 * 0.8, h1 * 0.6 * 4 / 3)), 200)
-        th = int(tw * 3 / 4)
-
-        # widget yang bergantung pada ukuran: dibuat SEKALI
-        self.timer_frame_game = customtkinter.CTkFrame(
-            self.aoi1_frame, fg_color="gray90", width=tw, height=th, corner_radius=0)
-        self.timer_frame_game.grid(row=0, column=0)
-        self.timer_frame_game.grid_propagate(False)
-        self.timer_frame_game.pack_propagate(False)
-
-        self.timer_label = customtkinter.CTkLabel(
-            self.timer_frame_game, text="00:00.00",
-            font=("Helvetica", int(tw * 0.17), "bold"), text_color="black")
-        self.timer_label.pack(expand=True)
-
-        # garis pembatas hitam AOI 1 | AOI 2, tepat di tengah (sama dengan batas AOI di aoi.build_rects)
-        self.aoi_divider = customtkinter.CTkFrame(self.game_frame, fg_color="black", corner_radius=0, width=3)
-        self.aoi_divider.place(relx=0.5, rely=0.0, relheight=1.0, anchor="n")
-        self.aoi_divider.lift()
-
-        self.image_label = customtkinter.CTkLabel(
-            self.right_inner, text="", width=size, height=size)
-        self.image_label.grid(row=1, column=0)
-
     def _widget_rect(self, w):
         x, y = w.winfo_rootx(), w.winfo_rooty()
         return (x, y, x + w.winfo_width(), y + w.winfo_height())
@@ -987,6 +660,13 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
             self.imu.stop()
         if hasattr(self, 'mp_hands_detector') and self.mp_hands_detector is not None:
             self.mp_hands_detector.close()
+        if getattr(self, 'et', None) is not None:
+            try:
+                self.et.disconnect()    # lepas device dan API Tobii (tiap jendela punya koneksi sendiri)
+            except Exception as e:
+                print(f">>> Gagal memutus eye tracker: {e}")
+            self.et = None
+            print(">>> Eye tracker disconnected")
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
     
@@ -1013,3 +693,6 @@ if __name__ == "__main__":
         print(">>> Application crashed. Full traceback:")
         traceback.print_exc()
         raise SystemExit(1)
+    finally:
+        cap.release()               # kamera dipakai ulang antar Retry, jadi dilepas sekali di akhir
+        print(">>> Camera released")
