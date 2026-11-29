@@ -1,7 +1,7 @@
 import math
 import random
 
-from block_layout import blocks_form_square, quadrant_order
+from bdt.vision.block_layout import blocks_form_square, quadrant_order
 
 
 def _old_is_square(px, py):

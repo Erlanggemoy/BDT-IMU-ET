@@ -8,7 +8,7 @@ import csv
 import datetime
 import os
 
-from config import BASE_DIR
+from bdt.config import BASE_DIR
 
 SESSIONS_PATH = os.path.join(BASE_DIR, "data", "sessions.csv")
 MAX_LEVELS = 8

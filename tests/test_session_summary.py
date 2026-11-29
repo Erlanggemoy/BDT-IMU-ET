@@ -1,4 +1,4 @@
-from session_summary import summarize_scores, print_summary
+from bdt.data.session_summary import summarize_scores, print_summary
 
 
 def test_scores_basic():

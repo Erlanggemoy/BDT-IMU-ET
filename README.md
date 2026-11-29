@@ -65,24 +65,31 @@ python main_rotasi.py
 
 ## Struktur Kode
 
-| File | Isi |
-|---|---|
-| `main_rotasi.py` | Titik masuk: setup awal, jendela tes (`TimeIn`), alur level, timer, tatapan, IMU |
-| `config.py` | Semua flag dari `.env` dan tabel level |
-| `player_input.py` | Form input pemain |
-| `camera_pipeline.py` | Pipeline kamera per frame: YOLO, baca sisi balok, tracker, cek level, MediaPipe |
-| `result_pages.py` | Halaman hasil, hasil IMU, dan leaderboard |
-| `dialogs.py` | Dialog Camera Settings dan Detection Check |
-| `session_summary.py` | Perhitungan dan ringkasan hasil sesi |
-| `scoring.py` | Usia kognitif dan cognitive fitness |
-| `block_layout.py` | Cek susunan persegi dan urutan kuadran balok |
-| `rotation_tracker.py` | Hitungan rotasi, flip, dan angkat balok dari kamera |
-| `imu_receiver.py` | Penerima blok IMU lewat UDP |
-| `aoi.py` | Durasi tatapan per area (AOI) |
-| `results.py`, `export_xlsx.py` | `data/sessions.csv`, leaderboard, ekspor Excel |
-| `sql_export.py`, `db_sync.py` | File SQL peserta dan pengirimannya ke PostgreSQL |
-| `workers.py`, `model_loader.py` | Thread YOLO dan pemuatan model |
-| `camera_settings.py`, `assets.py`, `audio.py`, `logging_setup.py` | Setelan kamera, gambar label, audio, log error |
-| `tools/` | `bdt_receiver.py` (pantau IMU), `imu_simulator.py` (uji tanpa perangkat) |
-| `tests/` | Test pytest, jalankan dengan `python -m pytest` |
+`main_rotasi.py` adalah titik masuk (dipanggil oleh `Beyond BDT.bat`): setup awal, jendela tes
+(`TimeIn`), alur level, timer, tatapan, dan IMU. Modul lain ada di paket `bdt/`:
+
+| Folder | File | Isi |
+|---|---|---|
+| `bdt/` | `config.py` | Semua flag dari `.env`, tabel level, dan `BASE_DIR` (folder proyek) |
+| | `audio.py`, `logging_setup.py` | Audio dan log error (`runtime_errors.log`) |
+| `bdt/ui/` | `game_layout.py` | Layout jendela tes; ukuran per mode tampilan di tabel `LAYOUT` |
+| | `result_pages.py` | Halaman hasil, hasil IMU, dan leaderboard |
+| | `dialogs.py` | Dialog Camera Settings dan Detection Check |
+| | `player_input.py` | Form input pemain |
+| `bdt/vision/` | `camera_pipeline.py` | Pipeline kamera per frame: YOLO, baca sisi balok, tracker, cek level, MediaPipe |
+| | `block_layout.py` | Cek susunan persegi dan urutan kuadran balok |
+| | `rotation_tracker.py` | Hitungan rotasi, flip, dan angkat balok dari kamera |
+| | `camera_settings.py`, `assets.py` | Setelan kamera (`camera_settings.json`) dan gambar label sisi |
+| | `workers.py`, `model_loader.py` | Thread YOLO dan pemuatan model |
+| `bdt/sensors/` | `imu_receiver.py` | Penerima blok IMU lewat UDP |
+| | `eyetracker_module.py` | Eye tracker Tobii (DLL di folder `DLL/`) |
+| | `aoi.py` | Durasi tatapan per area (AOI) |
+| `bdt/data/` | `scoring.py`, `session_summary.py` | Usia kognitif, cognitive fitness, ringkasan sesi |
+| | `results.py`, `export_xlsx.py` | `data/sessions.csv`, leaderboard, ekspor Excel |
+| | `sql_export.py`, `db_sync.py` | File SQL peserta dan pengirimannya ke PostgreSQL |
+
+Folder lain: `tools/` (`bdt_receiver.py` untuk memantau IMU, `imu_simulator.py` untuk uji tanpa
+perangkat), `tests/` (jalankan dengan `python -m pytest`), `cron/` (pengirim SQL), dan `legacy/`
+(versi lama sebelum refactor).
+
 ###

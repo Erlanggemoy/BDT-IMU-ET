@@ -1,6 +1,6 @@
 import datetime
 
-from results import (FIELDS, append_session, available_level_counts, build_leaderboard,
+from bdt.data.results import (FIELDS, append_session, available_level_counts, build_leaderboard,
                      load_sessions, make_session_row, player_key)
 
 NOW = datetime.datetime(2026, 11, 17, 10, 30, 5)

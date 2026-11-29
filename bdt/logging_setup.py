@@ -4,7 +4,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-ERROR_LOG_PATH = Path(__file__).resolve().parent / "runtime_errors.log"
+ERROR_LOG_PATH = Path(__file__).resolve().parent.parent / "runtime_errors.log"    # di folder proyek
 
 def log_exception(context, exc_type, exc_value, exc_tb):
     """Log exceptions safely to console and file, bypassing fragile sys.excepthook output."""

@@ -1,4 +1,4 @@
-from imu_receiver import ImuTracker, parse
+from bdt.sensors.imu_receiver import ImuTracker, parse
 
 
 def kbs5(bid, count, face, code, stable=1):

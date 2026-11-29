@@ -1,5 +1,5 @@
 import pytest
-from aoi import AoiTracker, build_rects, AOI_NAMES
+from bdt.sensors.aoi import AoiTracker, build_rects, AOI_NAMES
 
 W = H = 1000
 IMG = (250, 250, 750, 750)          # titik tengah (500, 500)

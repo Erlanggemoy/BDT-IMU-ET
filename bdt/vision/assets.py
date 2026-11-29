@@ -1,7 +1,7 @@
 """Gambar label sisi balok (FILES/LABEL_50x50) yang ditempel di pojok tiap balok pada preview kamera."""
 import os
 import cv2
-from config import BASE_DIR
+from bdt.config import BASE_DIR
 
 LABEL_DIR = os.path.join(BASE_DIR, 'FILES', 'LABEL_50x50')
 

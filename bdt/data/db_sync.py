@@ -8,7 +8,7 @@ from pathlib import Path
 
 import psycopg2
 
-from config import BASE_DIR, ENABLE_DB_SYNC
+from bdt.config import BASE_DIR, ENABLE_DB_SYNC
 
 SQL_DIR = Path(BASE_DIR) / 'cron' / 'sql'
 POLL_SECONDS = 5

@@ -1,6 +1,6 @@
 import datetime
 
-from sql_export import build_participant_sql, write_participant_sql
+from bdt.data.sql_export import build_participant_sql, write_participant_sql
 
 FIELDS = dict(name="Bintang", real_age=23, gender="male", estimated_age=31, fitness=88,
               avg_time_all=12.345, level_times=[10.5, 14.2])

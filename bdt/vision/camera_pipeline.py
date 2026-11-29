@@ -14,11 +14,11 @@ import cv2
 import numpy as np
 from PIL import Image, ImageTk
 
-from assets import load_face_overlays
-from block_layout import blocks_form_square, quadrant_order
-from camera_settings import camera_settings, apply_camera_settings
-from config import HIDE_CAMERA, LEVEL_COUNT, LEVEL_ANSWERS
-from rotation_tracker import FACE_STATE_MAP
+from bdt.vision.assets import load_face_overlays
+from bdt.vision.block_layout import blocks_form_square, quadrant_order
+from bdt.vision.camera_settings import camera_settings, apply_camera_settings
+from bdt.config import HIDE_CAMERA, LEVEL_COUNT, LEVEL_ANSWERS
+from bdt.vision.rotation_tracker import FACE_STATE_MAP
 
 FACE_OVERLAYS = load_face_overlays()      # label sisi balok di preview kamera
 

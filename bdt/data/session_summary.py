@@ -1,5 +1,5 @@
 """Ringkasan hasil satu sesi tes: angka hasil (fungsi murni) dan cetakan ringkasan ke konsol."""
-from scoring import average_cognitive_age, cognitive_fitness
+from bdt.data.scoring import average_cognitive_age, cognitive_fitness
 
 
 def summarize_scores(level_times, cognitive_ages, real_age):

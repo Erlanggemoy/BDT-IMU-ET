@@ -6,9 +6,9 @@ gender_code, dan method retry_test.
 """
 import customtkinter
 
-from config import LEVEL_COUNT, SHOW_COGNITIVE_AGE
-from dialogs import OK_COLOR, WARN_COLOR
-from results import load_sessions, build_leaderboard, available_level_counts, player_key
+from bdt.config import LEVEL_COUNT, SHOW_COGNITIVE_AGE
+from bdt.ui.dialogs import OK_COLOR, WARN_COLOR
+from bdt.data.results import load_sessions, build_leaderboard, available_level_counts, player_key
 
 
 class ResultPagesMixin:

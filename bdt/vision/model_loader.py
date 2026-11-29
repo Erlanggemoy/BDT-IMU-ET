@@ -7,7 +7,7 @@ import sys
 
 import torch
 
-from config import BASE_DIR
+from bdt.config import BASE_DIR
 
 
 def load_models():

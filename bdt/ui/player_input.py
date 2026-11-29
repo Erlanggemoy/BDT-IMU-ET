@@ -1,6 +1,6 @@
 import tkinter.messagebox as messagebox
 import customtkinter
-from logging_setup import log_exception
+from bdt.logging_setup import log_exception
 
 
 class MyTextboxFrame(customtkinter.CTkFrame):

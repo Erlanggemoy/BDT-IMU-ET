@@ -4,34 +4,34 @@ import cv2
 import random
 import time
 import traceback
-from config import (
+from bdt.config import (
     ENABLE_IMU, IMU_PORT, IMU_EXPECTED_BLOCKS,
     YOLO_SKIP_FRAMES, MEDIAPIPE_SKIP_FRAMES, DEBUG_MODE,
     MAX_LEVEL, LEVEL_COUNT, COUNTDOWN_SECONDS, CUSTOM_LEVELS, LEVEL_PATHS,
 )  # config memuat .env: harus diimpor sebelum modul lain yang membaca env (mis. audio)
-from scoring import estimate_cognitive_age
-from session_summary import summarize_scores, print_summary
-from eyetracker_module import EyeTrackerHandler
-from aoi import AoiTracker, build_rects
-from rotation_tracker import BlockRotationTracker
-from workers import YOLODetectionThread
-from imu_receiver import ImuReceiverThread
-from export_xlsx import export_xlsx
-from sql_export import write_participant_sql
-from result_pages import ResultPagesMixin
-from camera_pipeline import CameraPipelineMixin, mp_hands
-from game_layout import GameLayoutMixin, add_block_grid
-from results import append_session, make_session_row
+from bdt.data.scoring import estimate_cognitive_age
+from bdt.data.session_summary import summarize_scores, print_summary
+from bdt.sensors.eyetracker_module import EyeTrackerHandler
+from bdt.sensors.aoi import AoiTracker, build_rects
+from bdt.vision.rotation_tracker import BlockRotationTracker
+from bdt.vision.workers import YOLODetectionThread
+from bdt.sensors.imu_receiver import ImuReceiverThread
+from bdt.data.export_xlsx import export_xlsx
+from bdt.data.sql_export import write_participant_sql
+from bdt.ui.result_pages import ResultPagesMixin
+from bdt.vision.camera_pipeline import CameraPipelineMixin, mp_hands
+from bdt.ui.game_layout import GameLayoutMixin, add_block_grid
+from bdt.data.results import append_session, make_session_row
 
-from logging_setup import install_exception_hooks, log_exception
+from bdt.logging_setup import install_exception_hooks, log_exception
 install_exception_hooks()  
 
-from audio import play_audio 
+from bdt.audio import play_audio 
 
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Learning
 
 import torch
-from model_loader import load_models
+from bdt.vision.model_loader import load_models
 
 model_yolo, _device, USE_BANTAL_MODEL = load_models()
 
@@ -39,7 +39,7 @@ model_yolo, _device, USE_BANTAL_MODEL = load_models()
 
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Database Sync
 
-from db_sync import start_sql_executor
+from bdt.data.db_sync import start_sql_executor
 sql_executor_thread = start_sql_executor()
 
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Setup GUI Input 
@@ -51,7 +51,7 @@ import cv2
 customtkinter.set_appearance_mode("System")         # Modes: "System" (standard), "Dark", "Light"
 customtkinter.set_default_color_theme("dark-blue")  # Themes: "blue" (standard), "green", "dark-blue"
 
-from player_input import ask_player
+from bdt.ui.player_input import ask_player
 
 # Data pemain dari form input (dipakai TimeIn)
 try:
@@ -81,13 +81,13 @@ cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)     #720    480
 
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Camera & Detection Settings
 
-from camera_settings import camera_settings
+from bdt.vision.camera_settings import camera_settings
 
 print(">>> Start Test ...")
 
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Dialogs
 
-from dialogs import CameraSettingsDialog, DetectionCheckDialog, OK_COLOR, BAD_COLOR, WARN_COLOR
+from bdt.ui.dialogs import CameraSettingsDialog, DetectionCheckDialog, OK_COLOR, BAD_COLOR, WARN_COLOR
 
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Rotation Counter
 

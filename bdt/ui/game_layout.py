@@ -9,7 +9,7 @@ import os
 import customtkinter
 from PIL import Image, ImageDraw
 
-from config import BASE_DIR, DISPLAY_HALF, HIDE_CAMERA
+from bdt.config import BASE_DIR, DISPLAY_HALF, HIDE_CAMERA
 
 # Ukuran per mode tampilan: DISPLAY_HALF=true (setengah layar) atau false (layar penuh).
 _LAYOUTS = {

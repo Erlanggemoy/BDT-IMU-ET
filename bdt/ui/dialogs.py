@@ -2,11 +2,11 @@
 import customtkinter
 from PIL import Image
 
-from block_layout import blocks_form_square
-from camera_settings import camera_settings, CAMERA_DEFAULTS, DETECT_DEFAULTS, save_camera_settings
-from config import IMU_PORT
-from imu_receiver import face_name as imu_face_name
-from rotation_tracker import BlockRotationTracker, DIAG_CYCLE
+from bdt.vision.block_layout import blocks_form_square
+from bdt.vision.camera_settings import camera_settings, CAMERA_DEFAULTS, DETECT_DEFAULTS, save_camera_settings
+from bdt.config import IMU_PORT
+from bdt.sensors.imu_receiver import face_name as imu_face_name
+from bdt.vision.rotation_tracker import BlockRotationTracker, DIAG_CYCLE
 
 
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Camera Settings Dialog

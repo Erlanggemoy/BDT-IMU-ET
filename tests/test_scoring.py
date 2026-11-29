@@ -1,5 +1,5 @@
 import pytest
-from scoring import (
+from bdt.data.scoring import (
     MAX_AGE,
     MIN_AGE,
     estimate_cognitive_age,

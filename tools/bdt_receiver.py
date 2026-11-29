@@ -28,10 +28,10 @@ import sys
 import time
 from pathlib import Path
 
-# imu_receiver.py ada di folder induk (root proyek), bukan di tools/
+# paket bdt/ ada di folder induk (root proyek), bukan di tools/
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from imu_receiver import CMD_PORT, OFFLINE_S, ImuTracker, face_name, parse
+from bdt.sensors.imu_receiver import CMD_PORT, OFFLINE_S, ImuTracker, face_name, parse
 
 try:
     import msvcrt            # Windows: baca tombol tanpa perlu Enter

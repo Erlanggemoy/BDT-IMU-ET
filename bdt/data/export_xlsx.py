@@ -11,8 +11,8 @@ from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from config import BASE_DIR
-from results import MAX_LEVELS, load_sessions
+from bdt.config import BASE_DIR
+from bdt.data.results import MAX_LEVELS, load_sessions
 
 XLSX_PATH = os.path.join(BASE_DIR, "data", "Data BDT IMU ET.xlsx")
 FIRST_ROW, FIRST_COL = 2, 2        # tabel mulai di B2 (kolom A dan baris 1 kosong, seperti draf)

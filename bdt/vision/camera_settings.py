@@ -8,7 +8,7 @@ import os
 
 import cv2
 
-from config import BASE_DIR
+from bdt.config import BASE_DIR
 
 
 CAMERA_SETTINGS_PATH = os.path.join(BASE_DIR, 'camera_settings.json')

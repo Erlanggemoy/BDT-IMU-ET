@@ -8,8 +8,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# Folder tempat file ini berada (path aset selalu relatif terhadap ini, bukan folder kerja)
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# Folder proyek (satu tingkat di atas bdt/), tempat .env, FILES/, MODEL/, cron/, data/ berada.
+# Path aset selalu relatif terhadap folder ini, bukan folder kerja.
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # override=True: nilai di .env menang atas variabel yang sudah ada di terminal
 load_dotenv(dotenv_path=Path(BASE_DIR) / '.env', override=True)

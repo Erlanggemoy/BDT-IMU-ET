@@ -2,7 +2,7 @@
 import datetime
 from pathlib import Path
 
-from config import BASE_DIR
+from bdt.config import BASE_DIR
 
 SQL_DIR = Path(BASE_DIR) / 'cron' / 'sql'
 N_LEVEL_COLUMNS = 8     # kolom avg_time_1 .. avg_time_8

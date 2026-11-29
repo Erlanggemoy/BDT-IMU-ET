@@ -3,9 +3,9 @@ import os
 
 from openpyxl import load_workbook
 
-import export_xlsx
-from export_xlsx import build_workbook, export_xlsx as export, overall_rows
-from results import append_session, load_sessions, make_session_row
+from bdt.data import export_xlsx
+from bdt.data.export_xlsx import build_workbook, export_xlsx as export, overall_rows
+from bdt.data.results import append_session, load_sessions, make_session_row
 
 NOW = datetime.datetime(2026, 11, 17, 10, 30, 5)
 

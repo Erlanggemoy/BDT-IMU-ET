@@ -80,7 +80,7 @@ def process_sql_files(get_db_connection_func=None, sql_dir=None):
     # Import get_db_connection if not provided
     if get_db_connection_func is None:
         try:
-            from db_sync import get_db_connection
+            from bdt.data.db_sync import get_db_connection
             get_db_connection_func = get_db_connection
         except ImportError as e:
             log(f"ERROR: Cannot import get_db_connection: {e}")
