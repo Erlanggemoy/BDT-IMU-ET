@@ -1,9 +1,8 @@
 """Dialog pra-tes: Camera Settings (brightness/zoom/orientasi) dan Detection Check (cek balok, flip/rotasi, tuning)."""
-import math
-
 import customtkinter
 from PIL import Image
 
+from block_layout import blocks_form_square
 from camera_settings import camera_settings, CAMERA_DEFAULTS, DETECT_DEFAULTS, save_camera_settings
 from config import IMU_PORT
 from imu_receiver import face_name as imu_face_name
@@ -145,15 +144,6 @@ class CameraSettingsDialog(customtkinter.CTkToplevel):
 FACE_NAMES = {0: "unreadable", 1: "Red", 2: "White", 3: "Diag (light BL)", 4: "Diag (light TL)",
               5: "Diag (light TR)", 6: "Diag (light BR)"}
 OK_COLOR, BAD_COLOR, DIM_COLOR, WARN_COLOR = "#2ecc71", "#e74c3c", "gray70", "#f1c40f"
-
-
-def blocks_form_square(points):
-    """Sama dengan syarat di pipeline: 4 balok, empat jarak terpendek (sisi persegi) selisihnya < 100 px."""
-    if len(points) != 4:
-        return False
-    lens = sorted(math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1])
-                  for i in range(4) for j in range(i + 1, 4))
-    return all(abs(lens[i] - lens[j]) < 100 for i in range(4) for j in range(i + 1, 4))
 
 
 def describe_tracker_event(ev):

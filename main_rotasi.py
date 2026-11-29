@@ -38,6 +38,7 @@ model_yolo, _device, USE_BANTAL_MODEL = load_models()
 # Random Level
 import random
 from assets import load_face_overlays
+from block_layout import blocks_form_square, quadrant_order
 FACE_OVERLAYS = load_face_overlays()      # label sisi balok di preview kamera
 
 
@@ -1503,50 +1504,14 @@ END $$;
                 for j in range(i+1, 4):
                     cv2.line(frame, tuple(pts[i]), tuple(pts[j]), (0, 0, 0), 2)
         
-            #pos_x_order = [ pos_x[0], pos_x[1], pos_x[2], pos_x[3] ]
-            #pos_y_order = [ pos_y[0], pos_y[1], pos_y[2], pos_y[3] ]
-        
-            len_0 = int (math.sqrt( (pos_x[0]-pos_x[1])**2 + (pos_y[0]-pos_y[1])**2 ) )
-            len_1 = int (math.sqrt( (pos_x[1]-pos_x[2])**2 + (pos_y[1]-pos_y[2])**2 ) )
-            len_2 = int (math.sqrt( (pos_x[2]-pos_x[3])**2 + (pos_y[2]-pos_y[3])**2 ) )
-            len_3 = int (math.sqrt( (pos_x[3]-pos_x[0])**2 + (pos_y[3]-pos_y[0])**2 ) )
-            len_4 = int (math.sqrt( (pos_x[0]-pos_x[2])**2 + (pos_y[0]-pos_y[2])**2 ) )
-            len_5 = int (math.sqrt( (pos_x[1]-pos_x[3])**2 + (pos_y[1]-pos_y[3])**2 ) )
-        
-                    # Order Len
-            len_order = [len_0, len_1, len_2, len_3, len_4, len_5]
-            len_rect = sorted(len_order)
-        
-                    #print(len_rect)
-        
-            if (abs(len_rect[0] - len_rect[1]) < 100) and \
-                (abs(len_rect[0] - len_rect[2]) < 100) and \
-                (abs(len_rect[0] - len_rect[3]) < 100) and \
-                (abs(len_rect[1] - len_rect[2]) < 100) and \
-                (abs(len_rect[1] - len_rect[3]) < 100) and \
-                (abs(len_rect[2] - len_rect[3]) < 100):
-        
-                    # 1. Gabungkan posisi x, y, dan index asli
-                    indexed_positions = [(pos_x[i], pos_y[i], i) for i in range(len(pos_x))]
-        
-                    # 2. Urutkan berdasarkan x untuk memisahkan kelompok kiri dan kanan
-                    sorted_by_x = sorted(pos_x)
-                    mid_point = (sorted_by_x[1] + sorted_by_x[2]) / 2  # Titik tengah antara x terbesar kedua dan terkecil kedua
-        
-                    # 3. Urutkan: kelompok kiri (x < mid_point) dulu, lalu kelompok kanan, dalam setiap kelompok urutkan berdasarkan y
-                    indexed_positions.sort(key=lambda p: (p[0] >= mid_point, p[1]))
-        
-                    # 4. Ambil index asli yang sudah terurut
-                    sort_index = [idx for (x, y, idx) in indexed_positions]
-        
-                    # 5. Urutkan box_design berdasarkan index yang sudah diurutkan
-                    box_design_sort = [box_design[i] for i in sort_index]
-        
-                    current_answer = LEVEL_ANSWERS.get(self.current_variant, []) if self.game_started else []
-        
-                    if (self.game_started and 1 <= self.current_question <= LEVEL_COUNT
-                            and box_design_sort == current_answer):
-                        self._on_level_solved(self.current_question)
+            points = list(zip(pos_x, pos_y))
+            if blocks_form_square(points):
+                # urutkan desain balok ke kuadran (kiri atas, kiri bawah, kanan atas, kanan bawah)
+                box_design_sort = [box_design[i] for i in quadrant_order(points)]
+                current_answer = LEVEL_ANSWERS.get(self.current_variant, []) if self.game_started else []
+                if (self.game_started and 1 <= self.current_question <= LEVEL_COUNT
+                        and box_design_sort == current_answer):
+                    self._on_level_solved(self.current_question)
 
     def _poll_yolo(self, frame):
         # Make detections using background thread (non-blocking)
