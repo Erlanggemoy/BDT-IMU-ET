@@ -93,8 +93,8 @@ import torch
 print("GPU CUDA is Available : " + str(torch.cuda.is_available()))
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-# Get the directory where this script is located
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# Folder proyek (satu tingkat di atas legacy/), tempat FILES/, MODEL/, cron/ berada
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USE_BANTAL_MODEL = os.getenv('MODEL_BANTAL', 'false').lower() == 'true'
 if USE_BANTAL_MODEL:
     PATH_MODEL = os.path.join(BASE_DIR, 'MODEL', 'bantal', 'bantal.pt')
