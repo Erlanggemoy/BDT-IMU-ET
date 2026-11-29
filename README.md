@@ -1,95 +1,280 @@
-## Instalasi
+# Beyond BDT
 
-### 1. Persiapan Environment
+Block Design Test (BDT) digital untuk mengukur kemampuan visuospasial. Pemain menyusun empat balok
+fisik agar sama dengan pola di layar. Selama tes, aplikasi mencatat:
 
-Buat dan aktifkan virtual environment (opsional tapi direkomendasikan). Untuk BDT IMU Eye Tracker menggunakan python versi 3.10 dikarenakan library dari Tobii Eye Tracker hanya kompatible dengan versi tersebut. Untuk library tobii eye tracker 5/tobii stream engine ada dilink berikut:
+- **waktu penyelesaian** per level, lewat kamera dan deteksi balok YOLO;
+- **ke mana pemain melihat**, lewat eye tracker Tobii (area tatapan atau AOI);
+- **cara balok dimanipulasi** (jumlah flip dan rotasi), lewat blok IMU berbasis Arduino Nano 33 IoT.
 
-Tobii Stream Engine
-[Tobii Stream Engine](https://www.nuget.org/api/v2/package/Tobii.StreamEngine.Native/2.2.2.363)
+Hasilnya ditampilkan di layar, disimpan ke CSV dan Excel, dan dapat dikirim ke PostgreSQL.
 
-```bash
-# Windows
-python -m venv venv
-.\venv\Scripts\activate
-
-# Unix/Linux/MacOS
-python -m venv venv
-source venv/bin/activate
 ```
-# Untuk Python versi 3.10
+ Form pemain  →  Pengaturan  →  Tes 8 level  →  Halaman hasil  →  Leaderboard
+ (nama, usia)    (kamera,       (deteksi        (waktu, AOI,      (Retry /
+                 deteksi, IMU)   otomatis)       IMU)              Ganti Pemain)
+```
+
+---
+
+## Daftar isi
+
+- [Mulai cepat](#mulai-cepat)
+- [Instalasi lengkap](#instalasi-lengkap)
+- [Konfigurasi `.env`](#konfigurasi-env)
+- [Alur tes](#alur-tes)
+- [Data yang dicatat](#data-yang-dicatat)
+- [Struktur kode](#struktur-kode)
+- [Alat bantu](#alat-bantu)
+- [Pengujian](#pengujian)
+- [Pemecahan masalah](#pemecahan-masalah)
+
+---
+
+## Mulai cepat
+
+Untuk Windows, dengan Python 3.10, webcam, dan (opsional) eye tracker Tobii.
+
+```powershell
 py -3.10 -m venv venv310
-source venv310/Scripts/activate
+venv310\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env
+```
 
-### 2. Instal Dependensi
+Lalu klik dua kali **`Beyond BDT.bat`**. Launcher ini pindah ke folder proyek, mengaktifkan
+`venv310`, dan menjalankan `main_rotasi.py`.
 
-```bash
+> [!NOTE]
+> Tanpa eye tracker atau blok IMU, aplikasi tetap berjalan. Data tatapan dan data IMU dibiarkan
+> kosong di hasil.
+
+---
+
+## Instalasi lengkap
+
+### 1. Python 3.10
+
+Python yang dipakai harus **3.10**, karena library Tobii Stream Engine hanya kompatibel dengan versi itu.
+
+```powershell
+py -3.10 -m venv venv310
+venv310\Scripts\activate          # PowerShell / cmd
+source venv310/Scripts/activate   # Git Bash
+```
+
+### 2. Dependensi
+
+```powershell
 pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 3. Konfigurasi
+### 3. File pendukung
 
-1. Salin file `.env.example` ke `.env`:
-   ```bash
-   copy .env.example .env
-   ```
-2. Edit file `.env` dan sesuaikan dengan konfigurasi database Anda.
-
-### 4. Unduh File Berukuran Besar (Opsional)
-
-Jika menggunakan Git LFS untuk file-file berukuran besar, jalankan perintah berikut:
-
-```bash
-git lfs install
-git lfs pull
-```
-
-### 5. Setup Library Intel MKL (Windows)
-
-Untuk pengguna Windows dengan processor Intel:
-1. Salin file `DLL/svml_dispmd.dll` ke folder `C:\Windows\System32\`
-
-## Menjalankan Aplikasi
-
-Di Windows, klik dua kali `Beyond BDT.bat`. Launcher ini pindah ke folder proyek, mengaktifkan
-`venv310`, lalu menjalankan aplikasi.
-
-Atau lewat terminal, dari folder proyek dengan virtual environment aktif:
-
-```bash
-python main_rotasi.py
-```
-
-`legacy/main.py` adalah versi lama sebelum refactor dan hanya disimpan sebagai referensi
-(lihat [legacy/README.md](legacy/README.md)).
-
-## Struktur Kode
-
-`main_rotasi.py` adalah titik masuk (dipanggil oleh `Beyond BDT.bat`): setup awal, jendela tes
-(`TimeIn`), alur level, timer, tatapan, dan IMU. Modul lain ada di paket `bdt/`:
-
-| Folder | File | Isi |
+| File | Sumber | Letak |
 |---|---|---|
-| `bdt/` | `config.py` | Semua flag dari `.env`, tabel level, dan `BASE_DIR` (folder proyek) |
-| | `audio.py`, `logging_setup.py` | Audio dan log error (`runtime_errors.log`) |
-| `bdt/ui/` | `game_layout.py` | Layout jendela tes; ukuran per mode tampilan di tabel `LAYOUT` |
-| | `result_pages.py` | Halaman hasil, hasil IMU, dan leaderboard |
-| | `dialogs.py` | Dialog Camera Settings dan Detection Check |
-| | `player_input.py` | Form input pemain |
-| `bdt/vision/` | `camera_pipeline.py` | Pipeline kamera per frame: YOLO, baca sisi balok, tracker, cek level, MediaPipe |
-| | `block_layout.py` | Cek susunan persegi dan urutan kuadran balok |
-| | `rotation_tracker.py` | Hitungan rotasi, flip, dan angkat balok dari kamera |
-| | `camera_settings.py`, `assets.py` | Setelan kamera (`camera_settings.json`) dan gambar label sisi |
-| | `workers.py`, `model_loader.py` | Thread YOLO dan pemuatan model |
-| `bdt/sensors/` | `imu_receiver.py` | Penerima blok IMU lewat UDP |
-| | `eyetracker_module.py` | Eye tracker Tobii (DLL di folder `DLL/`) |
-| | `aoi.py` | Durasi tatapan per area (AOI) |
-| `bdt/data/` | `scoring.py`, `session_summary.py` | Usia kognitif, cognitive fitness, ringkasan sesi |
-| | `results.py`, `export_xlsx.py` | `data/sessions.csv`, leaderboard, ekspor Excel |
-| | `sql_export.py`, `db_sync.py` | File SQL peserta dan pengirimannya ke PostgreSQL |
+| `tobii_stream_engine.dll` | [Tobii Stream Engine 2.2.2](https://www.nuget.org/api/v2/package/Tobii.StreamEngine.Native/2.2.2.363) (ekstrak dari paket NuGet) | `DLL/` |
+| `svml_dispmd.dll` | Sudah ada di `DLL/` | Salin ke `C:\Windows\System32\` (Windows dengan prosesor Intel) |
+| Model YOLO | Sudah ada di repo | `MODEL/exp7/weights/best.pt` (atau `MODEL/bantal/bantal.pt` dengan `MODEL_BANTAL=true`) |
 
-Folder lain: `tools/` (`bdt_receiver.py` untuk memantau IMU, `imu_simulator.py` untuk uji tanpa
-perangkat), `tests/` (jalankan dengan `python -m pytest`), `cron/` (pengirim SQL), dan `legacy/`
-(versi lama sebelum refactor).
+### 4. Konfigurasi
 
-###
+```powershell
+copy .env.example .env
+```
+
+Isi kredensial database jika memakai sinkronisasi PostgreSQL. Semua flag lain sudah punya nilai
+default yang wajar; penjelasannya ada di bagian [berikutnya](#konfigurasi-env).
+
+---
+
+## Konfigurasi `.env`
+
+Semua flag dibaca oleh `bdt/config.py`. Nilai di `.env` menimpa variabel lingkungan yang sudah ada
+di terminal.
+
+### Tampilan dan tes
+
+| Flag | Default | Fungsi |
+|---|---|---|
+| `DISPLAY_HALF` | `true` | `true` = jendela setengah layar (960×560), `false` = layar penuh (1200×800) |
+| `HIDE_CAMERA` | `false` | Sembunyikan preview kamera; hanya timer dan soal yang tampil |
+| `MAX_LEVEL` | `8` | Jumlah level yang dimainkan (1–8) |
+| `CUSTOM_LEVEL` | kosong | Paksa varian soal, mis. `1a,2b,3c,4d,5d,6c,7b,8a`. Kosong = acak dari varian a–d |
+| `NORMAL_PATTERN` | `true` | `true` = soal dari `FILES/TEST_RANDOM_1500x1500`, `false` = dari `FILES/TEST_RANDOM_OTAK_ATIK` |
+| `COUNTDOWN_SECONDS` | `3` | Hitung mundur sebelum level 1 |
+| `SHOW_COGNITIVE_AGE` | `true` | Tampilkan kartu Usia Kognitif di halaman hasil (perhitungan dan SQL tetap jalan) |
+| `ENABLE_SOUND` | `false` | Putar audio. Dimatikan secara default karena pemutaran memblokir GUI sampai selesai |
+
+### Deteksi dan performa
+
+| Flag | Default | Fungsi |
+|---|---|---|
+| `MODEL_BANTAL` | `false` | Pakai model `MODEL/bantal` sebagai pengganti `MODEL/exp7` |
+| `YOLO_SKIP_FRAMES` | `2` | YOLO dijalankan tiap N+1 frame (0 = tiap frame) |
+| `MEDIAPIPE_SKIP_FRAMES` | `2` | Deteksi tangan MediaPipe tiap N+1 frame |
+| `ROTATION_STABLE_FRAMES` | `6` | Nilai awal "Stable frames" di Detection Check |
+| `DEBUG_MODE` | `false` | Cetak waktu inferensi dan isi antrean bersama FPS |
+
+> [!TIP]
+> Nilai skip lebih besar memberi FPS lebih tinggi tetapi deteksi lebih lambat. Untuk PC biasa
+> gunakan 2–3, untuk Jetson Xavier AGX 1–2.
+
+### IMU dan database
+
+| Flag | Default | Fungsi |
+|---|---|---|
+| `ENABLE_IMU` | `false` | Terima data blok IMU lewat UDP |
+| `IMU_PORT` | `8800` | Port UDP penerima. Perintah kalibrasi selalu dikirim ke port 8801 di blok |
+| `IMU_EXPECTED_BLOCKS` | `4` | Jumlah blok yang diharapkan (B1…B4) |
+| `ENABLE_DB_SYNC` | `true` | Kirim file SQL di `cron/sql` ke PostgreSQL tiap 5 detik. `false` = file tetap ditulis |
+| `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | kosong | Koneksi PostgreSQL |
+
+---
+
+## Alur tes
+
+1. **Form pemain.** Isi nama, usia, dan jenis kelamin. Menutup form tanpa SUBMIT akan keluar dari aplikasi.
+2. **Pengaturan (opsional).** Panel kanan atas berisi:
+   - **Camera Settings**: brightness, zoom, rotasi, dan mirror, dengan preview langsung. Disimpan ke `camera_settings.json`.
+   - **Detection Check**: cek apakah 4 balok terbaca dan membentuk persegi, uji hitungan flip dan rotasi, serta setel ambang deteksi.
+   - **Status IMU**: blok yang aktif, yang sisinya belum terbaca, dan yang tidak aktif. Termasuk tombol kalibrasi.
+3. **START.** Hitung mundur, lalu level 1 dimulai. Layar dibagi dua: stopwatch di kiri, soal di kanan.
+4. **Menyelesaikan level.** Level dianggap selesai otomatis ketika susunan balok di kamera sama dengan
+   kunci jawaban. Tekan **Enter** untuk melewati level.
+5. **Halaman hasil.** Berisi waktu, area tatapan (AOI), heatmap B1–B4, dan halaman ke-2 untuk hasil IMU.
+6. **Leaderboard, Retry, atau Ganti Pemain.** Semua tersedia tanpa menutup aplikasi.
+
+### Area tatapan (AOI)
+
+```
+┌──────────────────────┬───────────────────────┐
+│                      │   B1      ┆      B2   │
+│        AOI 1         │           ┆           │
+│      Stopwatch       │ ┄┄┄┄┄┄┄┄┄┄┼┄┄┄┄┄┄┄┄┄┄ │
+│                      │   B3      ┆      B4   │
+│                      │           ┆           │
+└──────────────────────┴───────────────────────┘
+                         AOI 2 = B1 + B2 + B3 + B4
+```
+
+- **AOI 1** adalah belahan kiri layar (stopwatch).
+- **AOI 2** adalah belahan kanan layar (soal).
+- **B1–B4** membagi AOI 2 lewat titik tengah gambar soal, sehingga jumlah keempatnya sama dengan AOI 2.
+- **Waktu melihat balok fisik** dihitung sebagai total waktu − AOI 1 − AOI 2.
+
+---
+
+## Data yang dicatat
+
+| Keluaran | Lokasi | Isi |
+|---|---|---|
+| CSV sesi | `data/sessions.csv` | Satu baris per sesi: waktu per level, AOI total dan per level, B1–B4, IMU per level, level yang dilewati |
+| Excel | `data/Data BDT IMU ET.xlsx` | Dibuat ulang dari CSV setiap sesi selesai. Tiga sheet: **Overall**, **Eye Tracker**, **IMU** |
+| SQL | `cron/sql/participant_*.sql` | Data peserta untuk `bdt.participant_data` dan `_history`, dikirim oleh thread `db_sync` |
+| Log error | `runtime_errors.log` | Traceback dari callback GUI dan thread |
+
+> [!IMPORTANT]
+> Folder `data/` tidak masuk git. Cadangkan secara terpisah. Data dengan definisi AOI B1–B4 lama
+> diarsipkan di `data/sessions_aoi_v1.csv` dan tidak bisa dibandingkan langsung dengan data baru.
+
+---
+
+## Struktur kode
+
+```
+main_rotasi.py            Titik masuk: setup, jendela tes (TimeIn), alur level, timer, tatapan, IMU
+Beyond BDT.bat            Launcher Windows
+bdt/
+├── config.py             Semua flag .env, tabel level, BASE_DIR
+├── audio.py              Audio (opsional)
+├── logging_setup.py      Penangkap error global → runtime_errors.log
+├── ui/
+│   ├── game_layout.py    Layout pra-game dan in-game; ukuran per mode di tabel LAYOUT
+│   ├── result_pages.py   Halaman hasil, hasil IMU, leaderboard
+│   ├── dialogs.py        Camera Settings dan Detection Check
+│   └── player_input.py   Form pemain
+├── vision/
+│   ├── camera_pipeline.py   Per frame: YOLO → baca sisi balok → tracker → cek jawaban → MediaPipe
+│   ├── block_layout.py      Cek susunan persegi dan urutan kuadran
+│   ├── rotation_tracker.py  Hitungan rotasi, flip, dan angkat balok dari kamera
+│   ├── camera_settings.py   Setelan kamera (camera_settings.json)
+│   ├── workers.py           Thread inferensi YOLO
+│   ├── model_loader.py      Pemuatan model YOLO
+│   └── assets.py            Gambar label sisi balok
+├── sensors/
+│   ├── imu_receiver.py      Penerima dan parser paket IMU (KBS4/KBS5)
+│   ├── eyetracker_module.py Wrapper Tobii Stream Engine (ctypes)
+│   └── aoi.py               Akumulasi durasi tatapan per AOI dan per level
+└── data/
+    ├── scoring.py           Usia kognitif dan cognitive fitness
+    ├── session_summary.py   Angka hasil sesi dan ringkasan di konsol
+    ├── results.py           sessions.csv dan leaderboard
+    ├── export_xlsx.py       Ekspor Excel tiga sheet
+    ├── sql_export.py        File SQL peserta
+    └── db_sync.py           Koneksi PostgreSQL dan thread pengirim SQL
+tools/                    Alat bantu IMU (lihat di bawah)
+tests/                    Test pytest
+cron/                     execute_sql.py (pengirim SQL) dan antrean cron/sql/
+FILES/  MODEL/  AUDIO/    Gambar soal dan label, model YOLO, suara
+legacy/                   main.py versi lama, hanya sebagai referensi
+```
+
+`TimeIn` di `main_rotasi.py` mewarisi tiga mixin: `GameLayoutMixin`, `CameraPipelineMixin`, dan
+`ResultPagesMixin`. Docstring tiap mixin mencantumkan atribut `TimeIn` yang dibutuhkannya.
+
+---
+
+## Alat bantu
+
+### Memantau blok IMU
+
+Tampilkan tabel langsung dari paket UDP blok, tanpa menjalankan aplikasi utama.
+
+```bash
+python tools/bdt_receiver.py                  # tabel langsung
+python tools/bdt_receiver.py --log sesi1.csv  # sekaligus simpan semua paket ke CSV
+python tools/bdt_receiver.py --raw            # cetak paket mentah
+```
+
+> [!WARNING]
+> Port 8800 hanya bisa dipakai satu program. Tutup `main_rotasi.py` (atau set `ENABLE_IMU=false`)
+> sebelum menjalankan `bdt_receiver.py`.
+
+### Simulator IMU
+
+Kirim paket palsu ke aplikasi yang sedang berjalan dengan `ENABLE_IMU=true`, untuk menguji tanpa perangkat.
+
+```bash
+python tools/imu_simulator.py              # 4 blok, kejadian acak tiap ~3 detik
+python tools/imu_simulator.py --blocks 3   # uji "blok kurang"
+python tools/imu_simulator.py --silent 2   # B2 berhenti mengirim (uji "offline")
+```
+
+Jangan jalankan simulator bersamaan dengan blok asli. Paket keduanya akan bercampur karena memakai ID yang sama.
+
+---
+
+## Pengujian
+
+```bash
+python -m pytest
+```
+
+Test mencakup scoring, AOI, parser dan tracker IMU, `sessions.csv` dan Excel, geometri balok,
+pembuatan SQL, dan ringkasan sesi. Test tidak membutuhkan kamera, eye tracker, atau database.
+
+---
+
+## Pemecahan masalah
+
+| Gejala | Penyebab dan solusi |
+|---|---|
+| `tobii_stream_engine.dll tidak ditemukan` | Letakkan DLL di `DLL/` (lihat [file pendukung](#3-file-pendukung)) dan pastikan memakai Python 3.10 |
+| `Port UDP 8800 tidak bisa dibuka` | Port dipakai program lain, biasanya `bdt_receiver.py` atau instance aplikasi lain. Tutup salah satunya |
+| Status IMU "belum ada paket masuk" | Blok belum menyala, belum satu jaringan, atau `IMU_PORT` berbeda dengan firmware |
+| Balok tidak terbaca atau level tidak selesai | Buka **Detection Check**: atur pencahayaan dan brightness sampai semua sisi terbaca, lalu cek "Blocks form a square" |
+| FPS rendah | Naikkan `YOLO_SKIP_FRAMES` dan `MEDIAPIPE_SKIP_FRAMES`, atau set `DEBUG_MODE=true` untuk melihat waktu inferensi |
+| Hasil tidak masuk database | Cek `DB_*` di `.env` dan `ENABLE_DB_SYNC=true`. File yang belum terkirim tetap ada di `cron/sql/` |
+| Aplikasi menutup tanpa pesan | Lihat `runtime_errors.log` di folder proyek |
