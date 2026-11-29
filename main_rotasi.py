@@ -2,15 +2,17 @@
 
 import cv2                                                                        
 import os
+import random
 import time
 import traceback
 from config import (
     BASE_DIR, DISPLAY_HALF, HIDE_CAMERA,
     ENABLE_IMU, IMU_PORT, IMU_EXPECTED_BLOCKS,
+    YOLO_SKIP_FRAMES, MEDIAPIPE_SKIP_FRAMES, DEBUG_MODE,
     MAX_LEVEL, LEVEL_COUNT, COUNTDOWN_SECONDS, CUSTOM_LEVELS, LEVEL_PATHS,
 )  # config memuat .env: harus diimpor sebelum modul lain yang membaca env (mis. audio)
-from scoring import estimate_cognitive_age, average_cognitive_age
-from scoring import cognitive_fitness as fitness_from_ages
+from scoring import estimate_cognitive_age
+from session_summary import summarize_scores, print_summary
 from eyetracker_module import EyeTrackerHandler
 from aoi import AoiTracker, build_rects
 from rotation_tracker import BlockRotationTracker
@@ -34,8 +36,6 @@ from model_loader import load_models
 
 model_yolo, _device, USE_BANTAL_MODEL = load_models()
 
-# Random Level
-import random
 
 
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Database Sync
@@ -71,8 +71,6 @@ nick_name, age_range_code, gender_code = player
 
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Setup GUI Video
 
-#PATH_VIDEO = r"C:\Users\50575\Desktop\BDT\VIDEO_EXPERIMENT\TLL\TOP_VIEW\anom_02.mp4"
-#cap = cv2.VideoCapture(PATH_VIDEO)          #0, cv2.CAP_DSHOW
 import platform
 if platform.system() == 'Windows':
     cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
@@ -379,7 +377,6 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
 
     def _init_session_state(self):
         """Data sesi: waktu per level, pemain, status halaman hasil, tombol Enter."""
-        #self.start_zero = time.time()
 
         self.timer_task_all = []
 
@@ -400,7 +397,6 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
         self._last_n_levels = None  # jumlah level sesi terakhir (default pilihan di leaderboard)
         self.exit_action = None     # "retry" / "change_player": dibaca loop utama setelah jendela ditutup
 
-        #self.task_state = 1
 
         # Set the maximum level from environment variable
         self.max_level = MAX_LEVEL
@@ -423,9 +419,9 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
         self.check_dialog = None
         self.check_tracker = None       # tracker terpisah untuk tes flip/rotasi sebelum START
         self.rotation_tracker = BlockRotationTracker(
-            stable_frames=int(os.getenv('ROTATION_STABLE_FRAMES', '6')))
+            stable_frames=camera_settings["stable_frames"], lift_area_ratio=camera_settings["lift_ratio"])
         self.frame_count = 0
-        self.yolo_skip_frames = int(os.getenv('YOLO_SKIP_FRAMES', '2'))  # Process every 3rd frame
+        self.yolo_skip_frames = YOLO_SKIP_FRAMES
         
         # Initialize MediaPipe Hands once (not every frame)
         self.mp_hands_detector = None
@@ -445,10 +441,10 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
         self.current_fps = 0
         
         # Skip MediaPipe on same frames as YOLO for better performance
-        self.mediapipe_skip_frames = int(os.getenv('MEDIAPIPE_SKIP_FRAMES', '2'))
+        self.mediapipe_skip_frames = MEDIAPIPE_SKIP_FRAMES
         
         # Debug mode
-        self.debug_mode = os.getenv('DEBUG_MODE', 'false').lower() == 'true'
+        self.debug_mode = DEBUG_MODE
         
         # Cache for level images
         self.cached_level_images = {}
@@ -585,72 +581,34 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
         self.game_started = False
         self.gaze_dot.delete("gaze")
         self.gaze_dot.place_forget()
-        self.timer_task_avg = format(float(sum(self.timer_task_all) / len(self.timer_task_all)), ".3f")
-        total_time = sum(self.timer_task_all)
-        age_real = int(self.age_range_code)
-        age_cog = average_cognitive_age(self.cognitive_age_list)
-
-        visuo_spatial = fitness_from_ages(age_cog, age_real)
-
-        print("Your name is " + self.nick_name)
-        print("Your gender is " + self.gender_code)
-        print("Your Average Completed Time is " + str(self.timer_task_avg) + " second")
-        print("Your Current Age is " + str(age_real) + " years")
-        print("Your Cognitive Age is " + str(age_cog) + " years")
-        print("Your Cognitive Fitness is " + str(visuo_spatial) + " %")
-
-        rot_total = self.rotation_tracker.summary()
-        for lvl in sorted(self.rotation_tracker.stats):
-            r, f, hd = self.rotation_tracker.level_counts(lvl)
-            print(f"Level {lvl}: {r} rotation(s), {f} flip(s), {hd} lift(s) without visible change")
-        print(f"Total rotation: {rot_total['rotations']} ({rot_total['degrees']} degrees), "
-              f"total flip: {rot_total['flips']}, total lift without visible change: {rot_total['hidden']}")
-
-        if imu_data is not None:
-            for lvl, v in imu_data["levels"].items():
-                print(f"[IMU] Level {lvl}: {v['flips']} flip, {v['rots']} rotasi ({v['deg']} derajat)")
-            t = imu_data["total"]
-            print(f"[IMU] Total flip: {t['flips']}, total rotasi: {t['rots']} ({t['deg']} derajat), "
-                  f"blok terhubung: {imu_data['seen']}/{imu_data['expected']}")
-            if imu_data["dropped"]:
-                print(f"[IMU] Blok sempat offline saat tes: {', '.join(imu_data['dropped'])}")
+        scores = summarize_scores(self.timer_task_all, self.cognitive_age_list, self.age_range_code)
+        self.timer_task_avg = scores["avg_text"]
+        print_summary(self.nick_name, self.gender_code, scores, self.rotation_tracker, imu_data)
 
         play_audio("AUDIO/selesai.wav")
 
         # File SQL untuk dikirim ke PostgreSQL oleh db_sync
         try:
             sql_file = write_participant_sql(
-                name=self.nick_name, real_age=age_real, gender=self.gender_code,
-                estimated_age=int(age_cog), fitness=visuo_spatial,
-                avg_time_all=float(self.timer_task_avg), level_times=self.timer_task_all)
+                name=self.nick_name, real_age=scores["age_real"], gender=self.gender_code,
+                estimated_age=int(scores["age_cog"]), fitness=scores["fitness"],
+                avg_time_all=scores["avg"], level_times=self.timer_task_all)
             print(f">>> SQL file generated: {sql_file}")
             print(">>> Cronjob will execute this file automatically")
         except Exception as e:
             print(">>> Error generating SQL file:")
             print(f"Error: {e}")
 
-        # IMAGE_PATH = os.path.join(BASE_DIR, 'FILES', 'TEST_1000x1000', '09.jpg')
-        # self.image = customtkinter.CTkImage(light_image=Image.open(IMAGE_PATH), size=(self.frame_width, self.frame_height))
-        # self.image_label.configure(image=self.image)
-        # self.show_retry_button()
-        # result_test = (
-            # f"Waktu Penyelesaian: {total_time:.2f} detik\n"
-            # f"Durasi Menatap Layar: {total_gaze_duration:.2f} detik\n"
-            # f"AOI 1 (Stopwatch): {aoi['AOI1']:.2f} detik   |   "
-            # f"AOI 2 (Level): {aoi['AOI2']:.2f} detik\n"
-            # f"B1: {aoi['B1']:.2f} detik   B2: {aoi['B2']:.2f} detik   "
-            # f"B3: {aoi['B3']:.2f} detik   B4: {aoi['B4']:.2f} detik"
-        # )
         data = {
             "name": self.nick_name,
-            "total_time": total_time,
+            "total_time": scores["total_time"],
             "gaze": total_gaze_duration,
             "aoi": aoi,
             "levels": list(self.timer_task_all),
-            "avg": float(self.timer_task_avg),
-            "age_real": age_real,
-            "age_cog": age_cog,
-            "fitness": visuo_spatial,
+            "avg": scores["avg"],
+            "age_real": scores["age_real"],
+            "age_cog": scores["age_cog"],
+            "fitness": scores["fitness"],
             "imu": imu_data,
             "aoi_levels": aoi_levels,
             "skipped": list(self.skipped_levels),
@@ -943,7 +901,6 @@ class TimeIn(CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
         self.game_started = True
         print("START")
         self.et.start()
-        #self.start_task = time.time()
         
         # Load and resize the initial image
         variant = self.get_random_variant(self.current_question)
