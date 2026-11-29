@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from datetime import datetime
 
-# Add parent directory to path to import from main.py
+# Tambahkan folder proyek ke path agar bisa mengimpor db_sync
 SCRIPT_DIR = Path(__file__).parent
 PROJECT_DIR = SCRIPT_DIR.parent
 sys.path.insert(0, str(PROJECT_DIR))
@@ -74,13 +74,13 @@ def process_sql_files(get_db_connection_func=None, sql_dir=None):
     Process all SQL files in the cron/sql directory
     
     Args:
-        get_db_connection_func: Function to get database connection (optional, will import from main if None)
+        get_db_connection_func: Function to get database connection (optional, will import from db_sync if None)
         sql_dir: Directory containing SQL files (optional, defaults to cron/sql)
     """
     # Import get_db_connection if not provided
     if get_db_connection_func is None:
         try:
-            from main import get_db_connection
+            from bdt.data.db_sync import get_db_connection
             get_db_connection_func = get_db_connection
         except ImportError as e:
             log(f"ERROR: Cannot import get_db_connection: {e}")

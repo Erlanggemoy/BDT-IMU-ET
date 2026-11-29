@@ -11,7 +11,7 @@ PRASYARAT:
       di PATH sistem.
 
 Cara pakai singkat (SAMA seperti versi tobii_research sebelumnya):
-    from eyetracker_module import EyeTrackerHandler
+    from bdt.sensors.eyetracker_module import EyeTrackerHandler
 
     et = EyeTrackerHandler(on_gaze=callback_fn)
     et.connect()          # cari & konek ke eye tracker
@@ -34,9 +34,11 @@ import time
 # ---------------------------------------------------------------------
 def _find_and_load_dll():
     here = os.path.dirname(os.path.abspath(__file__))
+    project = os.path.dirname(os.path.dirname(here))        # bdt/sensors -> folder proyek
     candidates = [
         os.path.join(here, "tobii_stream_engine.dll"),
-        os.path.join(here, "DLL", "tobii_stream_engine.dll"),
+        os.path.join(project, "tobii_stream_engine.dll"),
+        os.path.join(project, "DLL", "tobii_stream_engine.dll"),
     ]
     for path in candidates:
         if os.path.exists(path):
@@ -51,7 +53,7 @@ def _find_and_load_dll():
     except OSError as e:
         raise OSError(
             "tobii_stream_engine.dll tidak ditemukan. Taruh file itu di "
-            f"folder yang sama dengan {__file__}, atau di subfolder DLL/, "
+            "folder proyek atau di subfolder DLL/, "
             "atau tambahkan ke PATH sistem."
         ) from e
 
