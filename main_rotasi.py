@@ -177,6 +177,23 @@ class TimeIn(ResultPagesMixin, customtkinter.CTk):
         super().__init__()
         self.title("Block Design Test")
 
+        self._build_containers()
+        self._build_design_section()
+        self._build_camera_section()
+        self._build_controls()
+        self._init_session_state()
+        self._init_detection()
+        self._init_eye_tracking()
+        self._init_imu()
+
+        self.after(16, self._poll_gaze)
+        self.after(100, self._refresh_aoi_rects)
+        self.game_started = False
+        self.preload_level_images()
+        self.after(200, self.streaming)
+
+    def _build_containers(self):
+        """Ukuran jendela, top_container dan content_container (mode setengah/penuh layar)."""
         # Set window size based on display mode
         if DISPLAY_HALF:
             self.geometry("960x560")
@@ -225,6 +242,8 @@ class TimeIn(ResultPagesMixin, customtkinter.CTk):
             self.content_container.grid_columnconfigure(1, weight=1)
             self.content_container.grid_rowconfigure(0, weight=1)
 
+    def _build_design_section(self):
+        """Kolom kiri: timer dan gambar soal."""
         # --------------------------------------------------- Design Section
 
         # Left side container for timer and design
@@ -284,6 +303,8 @@ class TimeIn(ResultPagesMixin, customtkinter.CTk):
         self.design_frame_1.grid(row=1, column=1, padx=0, pady=0, sticky="nsew")
         self.design_frame_1.grid_propagate(False)
 
+    def _build_camera_section(self):
+        """Kolom kanan: preview kamera (kecuali HIDE_CAMERA), plus gambar soal awal."""
         # --------------------------------------------------- Camera Section
 
         # Only create camera section if HIDE_CAMERA is False
@@ -334,6 +355,8 @@ class TimeIn(ResultPagesMixin, customtkinter.CTk):
             # Camera hidden - set to None
             self.camera = None
 
+    def _build_controls(self):
+        """Tombol START, panel kanan atas (pemain + pengaturan), dan bottom_container."""
         # Add the start button
         button_font_size = 30 if DISPLAY_HALF else 36
         button_pady = 10 if DISPLAY_HALF else 20
@@ -385,6 +408,8 @@ class TimeIn(ResultPagesMixin, customtkinter.CTk):
             self.bottom_container = customtkinter.CTkFrame(self)
             self.bottom_container.grid(row=1, column=0, columnspan=2, sticky="nsew")
 
+    def _init_session_state(self):
+        """Data sesi: waktu per level, pemain, status halaman hasil, tombol Enter."""
         #self.start_zero = time.time()
 
         self.timer_task_all = []
@@ -413,7 +438,9 @@ class TimeIn(ResultPagesMixin, customtkinter.CTk):
         
         # Bind Enter key to skip level
         self.bind('<Return>', self.skip_current_level)
-        
+
+    def _init_detection(self):
+        """Thread YOLO, tracker rotasi, MediaPipe Hands, FPS, cache gambar level."""
         # Initialize YOLO detection thread
         self.yolo_thread = YOLODetectionThread(model_yolo, USE_BANTAL_MODEL)
         self.yolo_thread.start()
@@ -455,6 +482,9 @@ class TimeIn(ResultPagesMixin, customtkinter.CTk):
         
         # Cache for level images
         self.cached_level_images = {}
+
+    def _init_eye_tracking(self):
+        """Eye tracker, titik tatapan di layar, dan AOI."""
         self.et = EyeTrackerHandler(
             on_gaze=self._on_gaze_update,
             on_status_change=lambda s: print(f"[EyeTracker] {s}")
@@ -472,6 +502,8 @@ class TimeIn(ResultPagesMixin, customtkinter.CTk):
         self._screen_h = self.winfo_screenheight()
         self.aoi = AoiTracker(self._screen_w, self._screen_h)
 
+    def _init_imu(self):
+        """Penerima IMU (bila ENABLE_IMU) beserta widget statusnya."""
         # IMU (Arduino Nano 33 IoT): hitungan flip/rotasi per level.
         # Status hanya pemberitahuan; tidak pernah memblokir tombol START.
         self.imu = None
@@ -484,12 +516,6 @@ class TimeIn(ResultPagesMixin, customtkinter.CTk):
             self.imu.start()
             self._build_imu_widgets()
             self.after(500, self._poll_imu)
-
-        self.after(16, self._poll_gaze)
-        self.after(100, self._refresh_aoi_rects)
-        self.game_started = False
-        self.preload_level_images()
-        self.after(200, self.streaming)
 
     # ---------------------------------------------------------------- IMU
     def _build_imu_widgets(self):
