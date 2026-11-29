@@ -1,6 +1,6 @@
 import threading
 import time
-from queue import Queue
+from queue import Queue, Empty
 
 
 class YOLODetectionThread(threading.Thread):
@@ -60,7 +60,7 @@ class YOLODetectionThread(threading.Thread):
                     if self.result_queue.full():
                         try:
                             self.result_queue.get_nowait()
-                        except:
+                        except Empty:
                             pass
                     self.result_queue.put(list_tracked_objects)
                 else:

@@ -21,6 +21,11 @@ NORMAL_PATTERN = os.getenv('NORMAL_PATTERN', 'true').lower() == 'true'
 HIDE_CAMERA = os.getenv('HIDE_CAMERA', 'false').lower() == 'true'
 # Kirim file SQL di cron/sql ke PostgreSQL lewat thread latar. false = file tetap ditulis, tidak dikirim.
 ENABLE_DB_SYNC = os.getenv('ENABLE_DB_SYNC', 'true').lower() == 'true'
+# Performa: YOLO / MediaPipe dijalankan tiap N+1 frame (0 = tiap frame)
+YOLO_SKIP_FRAMES = int(os.getenv('YOLO_SKIP_FRAMES', '2'))
+MEDIAPIPE_SKIP_FRAMES = int(os.getenv('MEDIAPIPE_SKIP_FRAMES', '2'))
+# Cetak metrik performa (waktu inferensi, isi antrean) bersama FPS
+DEBUG_MODE = os.getenv('DEBUG_MODE', 'false').lower() == 'true'
 # Tampilkan kartu Usia Kognitif di halaman hasil (false = disembunyikan; perhitungan dan SQL tetap jalan).
 SHOW_COGNITIVE_AGE = os.getenv('SHOW_COGNITIVE_AGE', 'true').lower() == 'true'
 

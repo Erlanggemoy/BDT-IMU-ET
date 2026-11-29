@@ -7,6 +7,7 @@ game_started, current_question, current_variant, camera, video_frame_1, button_0
 _on_level_solved.
 """
 import math
+import queue
 import time
 
 import cv2
@@ -86,7 +87,6 @@ class CameraPipelineMixin:
         box_distance = []
         
         track_input = []   # (cx, cy, face_state, x1, y1, x2, y2, conf) untuk rotation tracker
-        #avg_confidence = []
         
         pos_x = []
         pos_y = []
@@ -95,7 +95,6 @@ class CameraPipelineMixin:
         
             if conf_pred > camera_settings["conf"]:
         
-                #avg_confidence.append( round(conf_pred,2) )
         
                 center_x = int ((x1+x2)/2)
                 center_y = int ((y1+y2)/2)
@@ -107,7 +106,6 @@ class CameraPipelineMixin:
                 h = int (y2-y1)
         
                 box_distance.append( int (math.sqrt( pow(center_x, 2) + pow(center_y, 2) )) )
-                #print(center_x, center_y)
         
                 pos_x.append( int (center_x) )
                 pos_y.append( int (center_y) )
@@ -119,11 +117,10 @@ class CameraPipelineMixin:
                 else:
                     # Skip invalid box
                     continue
-                #cv2.imshow("Box_"+str(box_num), imgBox)
                         
                 box_class = [ imgBox[50,25], imgBox[75,50], imgBox[50,75], imgBox[25,50] ]
                 face = FACE_STATE_MAP.get(tuple(int(v) for v in box_class), 0)
-                track_input.append((center_x, center_y, FACE_STATE_MAP.get(tuple(int(v) for v in box_class), 0), x1, y1, x2, y2, float(conf_pred)))
+                track_input.append((center_x, center_y, face, x1, y1, x2, y2, float(conf_pred)))
         
                 if face:
                     box_face = face
@@ -194,14 +191,14 @@ class CameraPipelineMixin:
                 try:
                     frame_for_yolo = np.array(frame, copy=True)
                     self.yolo_thread.frame_queue.put_nowait(frame_for_yolo)
-                except:
-                    pass  # Queue full, skip this frame
+                except queue.Full:
+                    pass  # antrean penuh, lewati frame ini
                 
         # Get latest detection results if available (non-blocking)
         if not self.yolo_thread.result_queue.empty():
             try:
                 self.latest_detections = self.yolo_thread.result_queue.get_nowait()
-            except:
+            except queue.Empty:
                 pass
                 
         # Use latest detections (may be from previous frame, but that's OK)
@@ -226,7 +223,6 @@ class CameraPipelineMixin:
     def _render_preview(self, frame):
         if not HIDE_CAMERA and self.camera is not None and not self.game_started:
             # Convert frame to ImageTk format
-            # img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
             img = Image.fromarray(frame)
                     
             # Calculate aspect ratio
