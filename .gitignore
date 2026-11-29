@@ -13,3 +13,4 @@ DLL/tobii_stream_engine.dll
 
 data/
 *.lnk
+.vscode/
