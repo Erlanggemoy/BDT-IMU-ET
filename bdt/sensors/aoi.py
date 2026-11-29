@@ -2,16 +2,24 @@ AOI_NAMES = ("AOI1", "AOI2", "B1", "B2", "B3", "B4")
 
 
 def build_rects(screen_w, screen_h, image_rect):
-    """AOI1/AOI2 = dua belahan layar; B1-B4 = empat kuadran gambar soal."""
+    """AOI1/AOI2 = dua belahan layar (kiri: stopwatch, kanan: soal).
+
+    B1-B4 membagi SELURUH AOI2 menjadi empat bagian lewat titik tengah gambar soal (garis silang
+    hitam pada gambar), sehingga B1 + B2 + B3 + B4 = AOI2:
+        B1 kiri-atas, B2 kanan-atas, B3 kiri-bawah, B4 kanan-bawah.
+    Titik tengah dijaga tetap di dalam AOI2 agar tidak ada bagian yang lebarnya negatif.
+    """
+    half = screen_w // 2
     x1, y1, x2, y2 = image_rect
-    mx, my = (x1 + x2) // 2, (y1 + y2) // 2
+    mx = min(max((x1 + x2) // 2, half), screen_w)
+    my = min(max((y1 + y2) // 2, 0), screen_h)
     return {
-        "AOI1": (0, 0, screen_w // 2, screen_h),
-        "AOI2": (screen_w // 2, 0, screen_w, screen_h),
-        "B1": (x1, y1, mx, my),
-        "B2": (mx, y1, x2, my),
-        "B3": (x1, my, mx, y2),
-        "B4": (mx, my, x2, y2),
+        "AOI1": (0, 0, half, screen_h),
+        "AOI2": (half, 0, screen_w, screen_h),
+        "B1": (half, 0, mx, my),
+        "B2": (mx, 0, screen_w, my),
+        "B3": (half, my, mx, screen_h),
+        "B4": (mx, my, screen_w, screen_h),
     }
 
 

@@ -2,7 +2,7 @@ import pytest
 from bdt.sensors.aoi import AoiTracker, build_rects, AOI_NAMES
 
 W = H = 1000
-IMG = (250, 250, 750, 750)          # titik tengah (500, 500)
+IMG = (600, 200, 900, 500)          # gambar soal di belahan kanan, titik tengah (750, 350)
 
 
 def make(rects=True):
@@ -27,18 +27,33 @@ def only(tr, *names):
 
 
 def test_build_rects_layout():
-    r = build_rects(1920, 1080, (1000, 100, 1400, 500))
+    # gambar soal (1100,190)-(1800,890) -> titik tengah (1450, 540)
+    r = build_rects(1920, 1080, (1100, 190, 1800, 890))
     assert r["AOI1"] == (0, 0, 960, 1080)
     assert r["AOI2"] == (960, 0, 1920, 1080)
-    assert r["B1"] == (1000, 100, 1200, 300)
-    assert r["B2"] == (1200, 100, 1400, 300)
-    assert r["B3"] == (1000, 300, 1200, 500)
-    assert r["B4"] == (1200, 300, 1400, 500)
+    assert r["B1"] == (960, 0, 1450, 540)
+    assert r["B2"] == (1450, 0, 1920, 540)
+    assert r["B3"] == (960, 540, 1450, 1080)
+    assert r["B4"] == (1450, 540, 1920, 1080)
+
+
+def test_b1_sampai_b4_menutup_aoi2_tanpa_tumpang_tindih():
+    r = build_rects(1920, 1080, (1100, 190, 1800, 890))
+    area = lambda q: (q[2] - q[0]) * (q[3] - q[1])
+    assert sum(area(r[k]) for k in ("B1", "B2", "B3", "B4")) == area(r["AOI2"])
 
 
 def test_build_rects_odd_size_uses_floor_midpoint():
-    r = build_rects(1000, 1000, (101, 101, 500, 500))
-    assert r["B2"] == (300, 101, 500, 300)
+    r = build_rects(1000, 1000, (601, 101, 900, 500))
+    assert r["B2"] == (750, 0, 1000, 300)
+
+
+def test_titik_tengah_dijaga_di_dalam_aoi2():
+    r = build_rects(1000, 1000, (0, 0, 0, 0))          # widget belum tampil (ukuran 0)
+    assert r["B1"] == (500, 0, 500, 0) and r["B4"] == (500, 0, 1000, 1000)
+    for k in ("B1", "B2", "B3", "B4"):
+        x1, y1, x2, y2 = r[k]
+        assert x2 >= x1 and y2 >= y1
 
 
 def test_first_sample_counts_nothing():
@@ -49,16 +64,22 @@ def test_first_sample_counts_nothing():
 
 def test_dwell_accumulates_in_overlapping_aois():
     tr = make()
-    feed(tr, [(0, 0.3, 0.3), (30_000, 0.3, 0.3)])   # (300,300): AOI1 + B1
-    only(tr, "AOI1", "B1")
-    assert tr.dwell["AOI1"] == pytest.approx(0.03)
+    feed(tr, [(0, 0.6, 0.1), (30_000, 0.6, 0.1)])   # (600,100): AOI2 + B1, di luar gambar soal
+    only(tr, "AOI2", "B1")
+    assert tr.dwell["AOI2"] == pytest.approx(0.03)
     assert tr.dwell["B1"] == pytest.approx(0.03)
+
+
+def test_stopwatch_hanya_aoi1():
+    tr = make()
+    feed(tr, [(0, 0.3, 0.3), (30_000, 0.3, 0.3)])   # (300,300)
+    only(tr, "AOI1")
 
 
 def test_split_boundary_belongs_to_right_half():
     tr = make()
     feed(tr, [(0, 0.5, 0.1), (30_000, 0.5, 0.1)])    # x = 500 tepat
-    only(tr, "AOI2")
+    only(tr, "AOI2", "B1")
 
 
 def test_just_left_of_split_belongs_to_aoi1():
@@ -69,14 +90,26 @@ def test_just_left_of_split_belongs_to_aoi1():
 
 def test_quadrant_boundaries_are_half_open():
     tr = make()
-    feed(tr, [(0, 0.5, 0.5), (30_000, 0.5, 0.5)])    # (500,500)
+    feed(tr, [(0, 0.75, 0.35), (30_000, 0.75, 0.35)])  # (750,350) tepat titik tengah
     only(tr, "AOI2", "B4")
     tr = make()
-    feed(tr, [(0, 0.25, 0.25), (30_000, 0.25, 0.25)])  # (250,250) tepi kiri-atas gambar
-    only(tr, "AOI1", "B1")
+    feed(tr, [(0, 0.749, 0.349), (30_000, 0.749, 0.349)])
+    only(tr, "AOI2", "B1")
     tr = make()
-    feed(tr, [(0, 0.75, 0.75), (30_000, 0.75, 0.75)])  # (750,750) tepi kanan-bawah: di luar B
-    only(tr, "AOI2")
+    feed(tr, [(0, 0.75, 0.349), (30_000, 0.75, 0.349)])
+    only(tr, "AOI2", "B2")
+    tr = make()
+    feed(tr, [(0, 0.749, 0.35), (30_000, 0.749, 0.35)])
+    only(tr, "AOI2", "B3")
+
+
+def test_jumlah_b1_sampai_b4_sama_dengan_aoi2():
+    tr = make()
+    tr.set_level(1)
+    pts = [(0.55, 0.05), (0.95, 0.05), (0.55, 0.95), (0.95, 0.95), (0.75, 0.35), (0.62, 0.6), (0.3, 0.3)]
+    feed(tr, [(i * 20_000, x, y) for i, (x, y) in enumerate(pts * 5)])
+    for row in (tr.snapshot(), tr.snapshot_levels()[1]):
+        assert sum(row[k] for k in ("B1", "B2", "B3", "B4")) == pytest.approx(row["AOI2"])
 
 
 @pytest.mark.parametrize("t2", [0, -1000, 500_000, 600_000])
