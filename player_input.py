@@ -1,8 +1,5 @@
-"""Form input pemain (nama, usia, jenis kelamin) sebelum tes dimulai."""
 import tkinter.messagebox as messagebox
-
 import customtkinter
-
 from logging_setup import log_exception
 
 
