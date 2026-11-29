@@ -117,9 +117,6 @@ di terminal.
 | `ROTATION_STABLE_FRAMES` | `6` | Nilai awal "Stable frames" di Detection Check |
 | `DEBUG_MODE` | `false` | Cetak waktu inferensi dan isi antrean bersama FPS |
 
-> [!TIP]
-> Nilai skip lebih besar memberi FPS lebih tinggi tetapi deteksi lebih lambat. Untuk PC biasa
-> gunakan 2–3, untuk Jetson Xavier AGX 1–2.
 
 ### IMU dan database
 
