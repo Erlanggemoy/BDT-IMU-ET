@@ -15,7 +15,6 @@ tqdm
 seaborn
 pyttsx3
 AppOpener
-scikit-learn
 psycopg2-binary
 python-dotenv
 mediapipe==0.10.14
