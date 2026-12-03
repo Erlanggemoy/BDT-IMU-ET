@@ -28,11 +28,14 @@ RED_SIDE = "#e02424"
 # A dan B: merah menghadap atas (jauh dari peserta); C dan D: merah menghadap bawah (ke peserta).
 INITIAL_SIDES = {"A": (2, 1), "B": (2, 1), "C": (1, 2), "D": (1, 2)}
 RESET_POLL_MS = 200
+PANEL_WIDTH = 210           # lebar panel mode riset (tetap)
+STATUS_LINES = 6            # baris status pra-tes: catatan, A, B, C, D, status START
 
 
 class ResearchFlowMixin:
     research = None
     _aoi_paused = False         # True selama fase reset: tatapan tidak masuk AOI
+    _panel_state = None         # status panel pra-tes terakhir yang ditampilkan
 
     # ------------------------------------------------------------ setup
     def _init_research(self):
@@ -56,19 +59,25 @@ class ResearchFlowMixin:
         self.after(300, self._research_poll_pretest)
 
     def _build_research_panel(self, plan):
-        box = customtkinter.CTkFrame(self.side_panel, fg_color="gray20", corner_radius=6)
-        box.pack(anchor="e", pady=(6, 0), fill="x")
+        # Ukuran tetap dan jumlah baris status tetap: teks yang berubah tiap polling tidak boleh
+        # mengubah ukuran panel (panel yang membesar-mengecil membuat tampilan pra-tes bergetar).
+        n_plan = len(self.research.trials)
+        box = customtkinter.CTkFrame(self.side_panel, fg_color="gray20", corner_radius=6,
+                                     width=PANEL_WIDTH, height=118 + 17 * (n_plan + STATUS_LINES))
+        box.pack(anchor="e", pady=(6, 0))
+        box.pack_propagate(False)
         customtkinter.CTkLabel(box, text="MODE RISET", font=("Helvetica", 14, "bold"),
                                text_color="#f0b429").pack(anchor="w", padx=6, pady=(4, 0))
-        customtkinter.CTkLabel(box, text=f"Soal: {plan}", wraplength=170, justify="left",
-                               font=("Helvetica", 12)).pack(anchor="w", padx=6)
+        customtkinter.CTkLabel(box, text="Soal: " + plan.replace(", ", "\n          "),
+                               justify="left", anchor="w", font=("Helvetica", 12)).pack(anchor="w", padx=6)
         self.button_ref = customtkinter.CTkButton(
             box, text="Simpan Initial Pattern", width=150, height=32,
             fg_color="gray30", hover_color="gray40", command=self._research_save_reference)
         self.button_ref.pack(anchor="w", padx=6, pady=6)
         self.research_label = customtkinter.CTkLabel(
-            box, text="", wraplength=170, justify="left", font=("Helvetica", 12))
-        self.research_label.pack(anchor="w", padx=6, pady=(0, 6))
+            box, text="\n" * (STATUS_LINES - 1), justify="left", anchor="nw", font=("Helvetica", 12))
+        self.research_label.pack(anchor="w", padx=6, pady=(0, 6), fill="x")
+        self._panel_state = None        # (teks, warna, state START) terakhir yang ditampilkan
 
     def _live(self):
         return self.imu.live_blocks() if self.imu is not None else {}
@@ -82,10 +91,11 @@ class ResearchFlowMixin:
             return
         problems = self.research.set_reference(time.time(), self._live())
         if problems:
-            self._research_hint = "Belum bisa disimpan:\n" + "\n".join(problems)
+            # satu baris saja; rincian per blok sudah tampil di baris status
+            self._research_hint = f"Gagal simpan ({len(problems)} blok belum siap)"
             print(">>> [Riset] Initial pattern ditolak: " + "; ".join(problems))
         else:
-            self._research_hint = "Initial pattern tersimpan " + time.strftime("%H:%M:%S")
+            self._research_hint = "Acuan tersimpan " + time.strftime("%H:%M:%S")
             print(">>> [Riset] Initial pattern disimpan: " + ", ".join(
                 f"{k} sisi {v['face']} euler {v['euler']}" for k, v in self.research.reference.items()))
 
@@ -93,25 +103,39 @@ class ResearchFlowMixin:
         """Tiap 0,3 dtk sebelum tes: status tiap blok terhadap acuan, kunci/buka tombol START."""
         if self.research is None or self.game_started or not self.winfo_exists():
             return
+        text, ok = self._research_status_text()
+        state = (text, OK_COLOR if ok else "gray80", "normal" if ok else "disabled")
+        if state != self._panel_state:  # configure hanya bila ada yang berubah (hindari redraw terus)
+            self._panel_state = state
+            self.research_label.configure(text=state[0], text_color=state[1])
+            self.button_0.configure(state=state[2])
+        self.after(300, self._research_poll_pretest)
+
+    def _research_status_text(self):
+        """(teks STATUS_LINES baris, boleh START). Baris: catatan, A..D, status START."""
         hint = getattr(self, "_research_hint", "")
         if self.imu is None:
-            text, ok = "IMU tidak aktif (set ENABLE_IMU=true).\nMode riset butuh blok IMU.", False
+            lines, ok = ["IMU tidak aktif", "Set ENABLE_IMU=true,", "mode riset butuh IMU."], False
         else:
             live = self._live()
             ok = self.research.can_start(live)
             if self.research.reference is None:
-                text = "Susun blok sesuai initial pattern,\nlalu tekan Simpan Initial Pattern."
+                lines = [hint or "Belum ada acuan.", "Susun blok sesuai initial",
+                         "pattern, lalu tekan", "Simpan Initial Pattern."]
             else:
-                lines = []
+                lines = [hint]
                 for k, (st, ang) in self.research.checks(live).items():
-                    extra = f" ({ang:.0f}°)" if ang is not None else ""
-                    lines.append(f"{k}: {'✓' if st == OK else '✗ ' + STATUS_TEXT[st]}{extra}")
-                text = "\n".join(lines) + ("\nSiap: START aktif" if ok else "\nSTART terkunci")
-        if hint:
-            text = hint + "\n\n" + text
-        self.research_label.configure(text=text, text_color=OK_COLOR if ok else "gray80")
-        self.button_0.configure(state="normal" if ok else "disabled")
-        self.after(300, self._research_poll_pretest)
+                    if st == OK:
+                        lines.append(f"{k}: ✓")
+                    elif st == "wrong_dir":     # sudut dibulatkan 10 derajat: teks tidak berubah tiap baca
+                        lines.append(f"{k}: ✗ arah salah (~{int(round(ang / 10.0)) * 10}°)")
+                    else:
+                        lines.append(f"{k}: ✗ {STATUS_TEXT[st]}")
+            lines = lines[:STATUS_LINES - 1]
+            lines += [""] * (STATUS_LINES - 1 - len(lines))
+            lines.append("Siap: START aktif" if ok else "START terkunci")
+        lines = (lines + [""] * STATUS_LINES)[:STATUS_LINES]
+        return "\n".join(lines), ok
 
     # ------------------------------------------------------------ soal
     def _research_begin_trial(self):

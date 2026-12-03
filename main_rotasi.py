@@ -287,8 +287,10 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
         for line in self.imu.drain_notices():
             print(f"[IMU] {line}")
         if not self.game_started and self.imu_label is not None:
-            text, color = self._imu_status_text(st)
-            self.imu_label.configure(text=text, text_color=color)
+            shown = self._imu_status_text(st)
+            if shown != getattr(self, "_imu_label_shown", None):    # redraw hanya bila berubah
+                self._imu_label_shown = shown
+                self.imu_label.configure(text=shown[0], text_color=shown[1])
         self.after(500, self._poll_imu)
 
     def preload_level_images(self):

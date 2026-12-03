@@ -179,7 +179,7 @@ def test_start_terkunci_sampai_pola_cocok(app):
     app._research_poll_pretest()
     app.button_0.configure.assert_called_with(state="disabled")
     text = app.research_label.configure.call_args.kwargs["text"]
-    assert "A: ✗ arah hadap salah" in text
+    assert "A: ✗ arah salah (~180°)" in text
 
 
 def test_simpan_initial_pattern_ditolak_bila_ada_blok_merah(app):
@@ -187,10 +187,40 @@ def test_simpan_initial_pattern_ditolak_bila_ada_blok_merah(app):
     app.research.reference = None
     app.live["D"]["code"] = 2
     app._research_save_reference()
-    assert app.research.reference is None and "D: sisi atas belum putih" in app._research_hint
+    assert app.research.reference is None and app._research_hint == "Gagal simpan (1 blok belum siap)"
     app.live["D"]["code"] = 1
     app._research_save_reference()
     assert app.research.reference is not None and "tersimpan" in app._research_hint
+
+
+def test_panel_pratest_baris_tetap_dan_tidak_redraw_tanpa_perubahan(app):
+    """Panel tidak boleh berubah ukuran/redraw tiap polling (penyebab tampilan bergetar)."""
+    app.game_started = False
+    texts = set()
+    for euler_a in ((1.1, -0.1, 91.0), (3.0, -0.1, 91.0), (0.2, -0.3, 90.6)):   # derau sensor
+        app.live["A"]["euler"] = euler_a
+        texts.add(app._research_status_text()[0])
+    assert len(texts) == 1                               # derau kecil: teks sama persis
+    for case in ({}, {"A": {"euler": (181.1, -0.1, 91.0)}}, {"B": {"online": False}},
+                 {"C": {"code": 2}, "D": {"euler": None}}):
+        for k, v in case.items():
+            app.live[k].update(v)
+        assert app._research_status_text()[0].count(chr(10)) == rf.STATUS_LINES - 1
+    app.research.reference = None
+    assert app._research_status_text()[0].count(chr(10)) == rf.STATUS_LINES - 1
+    app.imu = None
+    assert app._research_status_text()[0].count(chr(10)) == rf.STATUS_LINES - 1
+
+
+def test_polling_tidak_memanggil_configure_bila_tidak_berubah(app):
+    app.game_started = False
+    for _ in range(5):
+        app._research_poll_pretest()
+    assert app.research_label.configure.call_count == 1
+    assert app.button_0.configure.call_count == 1
+    app.live["C"]["code"] = 2
+    app._research_poll_pretest()
+    assert app.research_label.configure.call_count == 2
 
 
 def test_akhir_sesi_menyimpan_log_urutan(app, tmp_path):
