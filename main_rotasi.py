@@ -599,7 +599,8 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
         self.aoi.set_level(self.current_question)
         if self.imu:
             self.imu.reset_counts()
-            self.imu.set_level(self.current_question)
+            if self.research is None:       # mode riset: level IMU diset di _research_begin_trial
+                self.imu.set_level(self.current_question)
         self.game_started = True
         print("START")
         self.et.start()

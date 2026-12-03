@@ -430,3 +430,24 @@ def test_live_blocks_menggabungkan_sisi_dan_euler_lewat_ip():
     assert live["B"]["euler"] is None and live["B"]["online"]
     assert live["C"] == {"online": False, "face": None, "code": None, "euler": None, "motion": None}
     assert t.live_blocks(200.0)["A"]["online"] is False         # > 3 dtk tanpa paket
+
+
+def test_sisi_diagonal_belum_dikalibrasi_diperingatkan_dan_dicatat():
+    t = ImuTracker()
+    a, b, c, d = board(t)
+    t.set_level(5, now=100.0)
+    t.drain_notices()
+    c.send(4, 0)                         # C mendarat di sisi diagonal +Z yang belum dikalibrasi
+    c.send(0, 1)                         # kembali putih
+    notes = t.drain_notices()
+    assert sum("PERINGATAN C: sisi diagonal +Z belum dikalibrasi" in n for n in notes) == 1
+    assert t.uncalibrated_faces() == ["C:+Z"]
+    assert t.finish()["uncalibrated"] == ["C:+Z"]
+
+
+def test_tanpa_state_nol_daftar_kalibrasi_kosong():
+    t = ImuTracker()
+    a, *_ = board(t)
+    t.set_level(1, now=100.0)
+    a.send(4, 6)
+    assert t.sequence()["uncalibrated"] == []

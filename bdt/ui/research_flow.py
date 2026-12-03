@@ -14,9 +14,10 @@ import time
 import customtkinter
 
 from bdt.audio import play_audio
-from bdt.config import (COUNTDOWN_SECONDS, IMU_BLOCK_NAMES, IMU_EXPECTED_BLOCKS, RESEARCH_LEVELS,
-                        RESEARCH_MODE, RESEARCH_ORIENT_TOL_DEG, RESEARCH_RESET_HOLD_S,
-                        RESEARCH_TIME_LIMITS)
+from bdt.config import (COUNTDOWN_SECONDS, IMU_BLOCK_NAMES, IMU_EXPECTED_BLOCKS, NORMAL_PATTERN,
+                        RESEARCH_LEVELS, RESEARCH_MODE, RESEARCH_ORIENT_TOL_DEG,
+                        RESEARCH_RESET_HOLD_S, RESEARCH_TIME_LIMITS)
+from bdt.data.research_results import RESEARCH_DIR, append_research_row, make_research_row
 from bdt.data.sequence_log import write_sequence
 from bdt.research.session import DONE, OK, RESET, STATUS_TEXT, ResearchSession
 
@@ -44,6 +45,7 @@ class ResearchFlowMixin:
         self._aoi_paused = False
         self._reset_canvas = None
         self._reset_polling = False
+        self._start_angles = {}         # level -> {blok: selisih arah thd acuan saat soal mulai}
         if not RESEARCH_MODE:
             return
         keys = tuple(IMU_BLOCK_NAMES[:IMU_EXPECTED_BLOCKS])
@@ -141,8 +143,10 @@ class ResearchFlowMixin:
     def _research_begin_trial(self):
         """Mulai soal berikutnya (dipanggil setelah hitung mundur)."""
         now = time.time()
+        checks = self.research.checks(self._live())     # orientasi blok tepat saat soal mulai
         trial = self.research.begin_trial(now)
         level = trial.level
+        self._start_angles[level] = {k: ang for k, (_st, ang) in checks.items()}
         self._hide_reset_screen()
         self.current_question = level
         self.task_flag[level] = True
@@ -281,14 +285,32 @@ class ResearchFlowMixin:
         results = self.research.results()
         print(f">>> [Riset] Sesi {session_id} selesai: " + "; ".join(
             f"{r['variant']} {r['status']} {r['time_s']} dtk" for r in results))
+        # Data riset terpisah dari mode biasa: data/research/{sessions,imu_events,imu_patterns}.csv
+        try:
+            row = make_research_row(
+                session_id=session_id, name=self.nick_name, age=int(self.age_range_code),
+                gender=self.gender_code, normal_pattern=NORMAL_PATTERN, results=results,
+                settings={"levels": self.research.levels, "time_limits": self.research.time_limits,
+                          "reset_hold_s": self.research.reset_hold_s,
+                          "orient_tol_deg": self.research.orient_tol_deg},
+                imu=imu_data, aoi_levels=aoi_levels, reference_log=self.research.reference_log,
+                start_angles=self._start_angles, block_keys=self.research.block_keys)
+            path = append_research_row(row, len(results), self.research.block_keys)
+            print(f">>> [Riset] Hasil sesi disimpan: {path}")
+        except Exception as e:
+            print(f">>> [Riset] Gagal menyimpan hasil sesi riset: {e}")
         if imu_data is not None:
             try:
                 variants = {r["level"]: r["variant"] for r in results}
-                n_ev, n_pat = write_sequence(session_id, imu_data, variants)
-                print(f">>> [Riset] Log urutan IMU: {n_ev} langkah, {n_pat} pola")
+                n_ev, n_pat = write_sequence(session_id, imu_data, variants, out_dir=RESEARCH_DIR)
+                print(f">>> [Riset] Log urutan IMU: {n_ev} langkah, {n_pat} pola ({RESEARCH_DIR})")
             except Exception as e:
                 print(f">>> [Riset] Gagal menyimpan log urutan IMU: {e}")
+        uncal = (imu_data or {}).get("uncalibrated") or []
+        if uncal:
+            print(f">>> [Riset] PERINGATAN: sisi diagonal belum dikalibrasi dipakai: {', '.join(uncal)}")
         self._research_data = {"session_id": session_id, "results": results, "imu": imu_data,
+                               "uncalibrated": uncal,
                                "aoi_levels": aoi_levels, "reference": self.research.reference_log}
         self.after(1500, lambda: self._show_research_end(session_id, results))
 
@@ -308,6 +330,13 @@ class ResearchFlowMixin:
                          f"{r['time_s'] if r['time_s'] is not None else '-'} dtk{reset}")
         customtkinter.CTkLabel(pf, text="\n".join(lines), justify="left",
                                font=("Helvetica", 20)).pack(pady=10)
+        uncal = (getattr(self, "_research_data", None) or {}).get("uncalibrated") or []
+        if uncal:
+            customtkinter.CTkLabel(
+                pf, text=("PERINGATAN: sisi diagonal belum dikalibrasi sempat dipakai (state 0): "
+                          + ", ".join(uncal) + "\nSesi ini ditandai di kolom diag_uncalibrated. "
+                          "Kalibrasi kedua sisi diagonal tiap blok sebelum sesi berikutnya."),
+                text_color=BAD_COLOR, justify="left", font=("Helvetica", 16, "bold")).pack(pady=(0, 10))
         row = customtkinter.CTkFrame(pf, fg_color="transparent")
         row.pack(pady=30)
         customtkinter.CTkButton(row, text="Ulangi (peserta sama)", font=("Helvetica", 20),

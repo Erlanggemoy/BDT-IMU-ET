@@ -23,7 +23,9 @@ class FakeApp(rf.ResearchFlowMixin):
         self.live = copy.deepcopy(INITIAL)
         self.imu = mock.Mock()
         self.imu.live_blocks.side_effect = lambda: copy.deepcopy(self.live)
-        self.imu.finish.return_value = {"block_keys": ["A", "B", "C", "D"], "events": [], "patterns": []}
+        self.imu.finish.return_value = {"block_keys": ["A", "B", "C", "D"], "events": [], "patterns": [],
+                                        "levels": {1: {"flips": 2, "rots": 0, "deg": 0}},
+                                        "total": {"flips": 2, "rots": 0, "deg": 0}, "dropped": []}
         self.aoi = mock.Mock()
         self.et = mock.Mock()
         self.gaze_dot = mock.Mock()
@@ -43,6 +45,8 @@ class FakeApp(rf.ResearchFlowMixin):
         self.ended = False
         self._reset_canvas = None
         self._reset_polling = False
+        self._start_angles = {}
+        self.nick_name, self.age_range_code, self.gender_code = "Budi", "21", "L"
         self.research = ResearchSession(reset_hold_s=1.0)
         assert self.research.set_reference(clock(), self.live) == []
 
@@ -223,24 +227,41 @@ def test_polling_tidak_memanggil_configure_bila_tidak_berubah(app):
     assert app.research_label.configure.call_count == 2
 
 
-def test_akhir_sesi_menyimpan_log_urutan(app, tmp_path):
+def test_akhir_sesi_menyimpan_hasil_dan_log_urutan(app, tmp_path):
     app._research_begin_trial()
     app.now[0] += 10.0
     app._research_on_solved(1)
     app._research_manual_reset()
+    app.live["A"]["euler"] = (21.1, -0.1, 91.0)          # A miring 20 derajat saat soal 2 mulai
     app.countdowns[0][1]()
     app.now[0] += 20.0
     app._research_on_solved(5)
     assert app.ended                                     # FakeApp.end_test dipanggil
+    app.aoi.snapshot_levels.return_value = {1: {"AOI1": 1.0, "AOI2": 5.0}, 5: {"AOI1": 2.0, "AOI2": 9.0}}
+    real_append, calls = rf.append_research_row, []
+
+    def append_to_tmp(row, n, keys):
+        calls.append((row, n, keys))
+        return real_append(row, n, keys, out_dir=str(tmp_path))
+
     with mock.patch.object(rf, "write_sequence", return_value=(0, 0)) as ws, \
+            mock.patch.object(rf, "RESEARCH_DIR", str(tmp_path)), \
+            mock.patch.object(rf, "append_research_row", append_to_tmp), \
             mock.patch.object(rf, "play_audio"):
         rf.ResearchFlowMixin._research_end_test(app)
+    assert (tmp_path / "sessions.csv").exists()
     sid, imu_data, variants = ws.call_args.args
-    assert variants == {1: "1b", 5: "5b"}
+    assert variants == {1: "1b", 5: "5b"} and ws.call_args.kwargs["out_dir"] == str(tmp_path)
+    row, n, keys = calls[0]
+    assert n == 2 and keys == ("A", "B", "C", "D") and row["session_id"] == sid
+    assert (row["name"], row["age"], row["s1_status"], row["s2_status"]) == ("Budi", 21, "selesai", "selesai")
+    assert row["s2_reset_manual"] == 1 and row["reference_saves"] == 1
+    assert row["s1_start_ang_A"] == 0.0 and row["s2_start_ang_A"] == 20.0
+    assert row["s1_aoi2"] == 5.0 and row["s2_block_time"] == 9.0
+    assert row["s1_flips"] == 2 and row["s2_flips"] == 0     # level tanpa langkah = 0
     assert app._research_data["results"][1]["status"] == SOLVED
     assert app.game_started is False
     app.et.stop.assert_called_once()
-
 
 def test_gambar_layar_reset_semua_status(app):
     app._reset_canvas = mock.Mock()

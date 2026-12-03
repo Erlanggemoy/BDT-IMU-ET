@@ -160,6 +160,11 @@ di terminal.
 Untuk pengambilan data tugas akhir: soal tetap, batas waktu, dan semua soal dimulai dari initial
 pattern yang sama. Aktif bila `RESEARCH_MODE=true`.
 
+0. **Kalibrasi sisi diagonal.** Firmware menghapus kalibrasi setiap blok menyala, dan tiap blok punya
+   dua sisi diagonal yang dikalibrasi terpisah. Letakkan keempat blok dengan sisi diagonal pertama di
+   atas dan segitiga merah di kiri-atas (state 6), tekan **Calibrate IMU** (perintah dikirim ke semua
+   blok sekaligus), lalu ulangi untuk sisi diagonal kedua. Sisi yang terlewat terbaca state 0: terminal mencetak `PERINGATAN`, layar akhir menampilkannya,
+   dan sesi ditandai di kolom `diag_uncalibrated`.
 1. **Susun initial pattern.** Atas keempat blok putih, sisi samping merah blok A dan B menghadap ke
    atas layar (jauh dari peserta), blok C dan D menghadap ke bawah layar (ke peserta).
 2. **Simpan Initial Pattern** (panel kanan atas). Aplikasi menyimpan sisi atas dan orientasi (Euler)
@@ -173,6 +178,18 @@ pattern yang sama. Aktif bila `RESEARCH_MODE=true`.
    Soal berikutnya dimulai (setelah hitung mundur) bila semua blok cocok selama `RESEARCH_RESET_HOLD_S`.
    Bila ada blok yang tidak terbaca, operator menekan **Ctrl+R** untuk melanjutkan manual (dicatat).
 6. **Soal 2 (5b, 90 dtk)**, lalu layar akhir dengan ringkasan, **Ulangi**, atau **Peserta baru**.
+
+**Data riset** disimpan terpisah dari mode biasa, di `data/research/` (tidak menulis `data/sessions.csv`,
+Excel, maupun SQL):
+
+| File | Isi |
+|---|---|
+| `sessions.csv` | Satu baris per sesi. Kolom sesi: peserta, skenario (`levels`, `time_limits`, `normal_pattern`, toleransi), jumlah soal selesai, blok IMU yang sempat offline, sisi diagonal belum dikalibrasi yang sempat dipakai (`diag_uncalibrated`, mis. `C:+Z`; kosong = aman), acuan initial pattern (JSON) dan berapa kali disimpan. Kolom per soal berawalan `s1_`, `s2_`: varian, status (`selesai`/`timeout`), waktu, durasi reset sebelumnya dan apakah manual, flip/rotasi, AOI1/AOI2/B1–B4, waktu melihat balok, serta selisih arah tiap blok terhadap acuan saat soal mulai (`start_ang_A`…`D`) |
+| `imu_events.csv` | Langkah tiap blok, termasuk fase `reset` (format sama dengan `data/imu_events.csv`) |
+| `imu_patterns.csv` | Pola A B C D sesudah tiap langkah |
+
+Ketiganya terhubung lewat kolom `session_id`. Bila jumlah soal di `.env` diganti, baris baru ditulis ke
+`sessions_<n>soal.csv` agar kolom file lama tidak bergeser.
 
 ### Area tatapan (AOI)
 
@@ -255,6 +272,7 @@ bdt/
     ├── session_summary.py   Angka hasil sesi dan ringkasan di konsol
     ├── results.py           sessions.csv dan leaderboard
     ├── sequence_log.py      Log urutan langkah IMU (imu_events.csv, imu_patterns.csv)
+    ├── research_results.py  Hasil sesi mode riset (data/research/sessions.csv)
     ├── export_xlsx.py       Ekspor Excel tiga sheet
     ├── sql_export.py        File SQL peserta
     └── db_sync.py           Koneksi PostgreSQL dan thread pengirim SQL

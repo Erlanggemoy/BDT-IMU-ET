@@ -33,6 +33,7 @@ CAL_RESULT = {
     3: "GAGAL: blok masih bergerak",
 }
 _ROT_DEG = {1: 90, 2: 180, 3: -90}     # langkah di DIAG_ORDER -> derajat (+ = searah jarum jam)
+UNCALIBRATED = 0                       # state dari firmware: sisi diagonal belum dikalibrasi
 BLOCK_NAMES = ("A", "B", "C", "D")
 PHASE_TASK = "soal"                    # fase mengerjakan soal (dihitung ke flip/rotasi level)
 
@@ -267,6 +268,9 @@ class ImuTracker:
             "kind": kind, "rot_deg": rot_deg,
             "self_loop": kind == "flip" and old[1] == new[1]})
         self._log_pattern(now)
+        if new[1] == UNCALIBRATED:
+            self.note(now, f"PERINGATAN {key}: sisi diagonal {face_name(new[0])} belum dikalibrasi "
+                           f"(state 0). Kalibrasi kedua sisi diagonal tiap blok setelah dinyalakan.")
 
     # ------------------------------------------------------------ kontrol sesi
     def set_level(self, level, phase=PHASE_TASK, now=None):
@@ -387,10 +391,19 @@ class ImuTracker:
                     "seen": len(self.blocks), "dropped": sorted(self.dropped),
                     **self.sequence()}
 
+    def uncalibrated_faces(self):
+        """Sisi diagonal belum dikalibrasi yang sempat dipakai selama log, mis. ["C:+Z"] (urut)."""
+        with self._lock:
+            found = {f"{e['block']}:{face_name(e[side + '_face'])}"
+                     for e in self.seq_events for side in ("from", "to")
+                     if e[side + "_state"] == UNCALIBRATED}
+            return sorted(found)
+
     def sequence(self):
         """Salinan log urutan: {"block_keys": [A..D], "events": [...], "patterns": [...]}."""
         with self._lock:
             return {"block_keys": self.pattern_keys(),
+                    "uncalibrated": self.uncalibrated_faces(),
                     "events": [dict(e) for e in self.seq_events],
                     "patterns": [dict(p, blocks=dict(p["blocks"])) for p in self.seq_patterns]}
 
