@@ -417,3 +417,16 @@ def test_sequence_adalah_salinan():
     seq = t.sequence()
     seq["patterns"][0]["blocks"]["A"] = 99
     assert t.sequence()["patterns"][0]["blocks"]["A"] == 1
+
+
+# ---------------------------------------------------------------- keadaan langsung (mode riset)
+def test_live_blocks_menggabungkan_sisi_dan_euler_lewat_ip():
+    t = ImuTracker()
+    t.feed(kbs5(1, 1, 3, 1), "10.0.0.1", 100.0)                 # A: sisi -Y, putih
+    t.feed(parse("KBS4\t1\t0\t1.1\t-0.1\t91.0\t0\t0\t0\tKBX"), "10.0.0.1", 100.05)   # Euler A
+    t.feed(kbs5(2, 1, 2, 1), "10.0.0.2", 100.0)                 # B: tanpa Euler
+    live = t.live_blocks(100.5)
+    assert live["A"] == {"online": True, "face": 3, "code": 1, "euler": (1.1, -0.1, 91.0), "motion": 0}
+    assert live["B"]["euler"] is None and live["B"]["online"]
+    assert live["C"] == {"online": False, "face": None, "code": None, "euler": None, "motion": None}
+    assert t.live_blocks(200.0)["A"]["online"] is False         # > 3 dtk tanpa paket

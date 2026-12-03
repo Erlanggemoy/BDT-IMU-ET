@@ -41,6 +41,15 @@ except (ValueError, TypeError):
 IMU_BLOCK_NAMES = tuple(n.strip() for n in os.getenv('IMU_BLOCK_NAMES', 'A,B,C,D').split('#', 1)[0].split(',')
                         if n.strip()) or ('A', 'B', 'C', 'D')
 
+# Mode riset (data tugas akhir): soal tetap, batas waktu per soal, reset ke pola putih antar soal.
+from bdt.research.session import (  # noqa: E402
+    parse_hold, parse_levels, parse_time_limits, parse_tolerance)
+RESEARCH_MODE = os.getenv('RESEARCH_MODE', 'false').split('#', 1)[0].strip().lower() == 'true'
+RESEARCH_LEVELS = parse_levels(os.getenv('RESEARCH_LEVELS', '1b,5b'))
+RESEARCH_TIME_LIMITS = parse_time_limits(os.getenv('RESEARCH_TIME_LIMITS', '30,90'), len(RESEARCH_LEVELS))
+RESEARCH_RESET_HOLD_S = parse_hold(os.getenv('RESEARCH_RESET_HOLD_S', '1'))
+RESEARCH_ORIENT_TOL_DEG = parse_tolerance(os.getenv('RESEARCH_ORIENT_TOL_DEG', '45'))
+
 # Jumlah level maksimum (default 8 jika tidak diset atau tidak valid)
 try:
     MAX_LEVEL = int(os.getenv('MAX_LEVEL', '8'))

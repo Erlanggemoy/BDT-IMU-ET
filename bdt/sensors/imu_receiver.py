@@ -324,6 +324,26 @@ class ImuTracker:
                     "inactive_keys": inactive,
                     "offline": sorted(offline), "cal_result": dict(self.cal_result)}
 
+    def live_blocks(self, now):
+        """Keadaan langsung blok A..D untuk cek initial pattern (mode riset).
+
+        {nama: {"online", "face", "code", "euler" (heading, roll, pitch) atau None, "motion"}};
+        blok yang belum pernah terlihat tetap muncul dengan online=False dan nilai None.
+        """
+        with self._lock:
+            out = {}
+            for k in self.pattern_keys():
+                b = self.blocks.get(k)
+                if b is None:
+                    out[k] = {"online": False, "face": None, "code": None, "euler": None, "motion": None}
+                    continue
+                out[k] = {"online": now - b.last_seen < self.offline_s,
+                          "face": b.state[0] if b.state else None,
+                          "code": b.state[1] if b.state else None,
+                          "euler": tuple(b.euler) if b.euler is not None else None,
+                          "motion": b.motion}
+            return out
+
     def snapshot(self, now, n_moves=6):
         """Keadaan langsung tiap blok + total + kejadian terakhir (untuk uji di Detection Check)."""
         with self._lock:
@@ -434,6 +454,9 @@ class ImuReceiverThread(threading.Thread):
 
     def snapshot(self):
         return self.tracker.snapshot(time.time())
+
+    def live_blocks(self):
+        return self.tracker.live_blocks(time.time())
 
     def finish(self):
         return self.tracker.finish()
