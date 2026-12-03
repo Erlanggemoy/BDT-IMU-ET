@@ -1,0 +1,292 @@
+"""Mode riset di jendela tes: panel status pra-tes, soal berbatas waktu, layar reset, akhir sesi.
+
+Logika (urutan soal, batas waktu, cek initial pattern) ada di bdt.research.session; modul ini hanya
+menyambungkannya ke GUI. Dipakai sebagai mixin TimeIn dan aktif bila RESEARCH_MODE=true.
+
+Atribut/metode TimeIn yang dipakai: imu, aoi, et, side_panel, button_0, image_label, right_inner,
+frame_width, timer_label, current_level_button, level_variants, start_task, run_start_countdown,
+show_current_level_button, load_level_image, reset_timer, start_timer, stop_timer, _record_level,
+retry_test, change_player, content_container, top_container, nick_name, gender_code, age_range_code.
+"""
+import datetime
+import time
+
+import customtkinter
+
+from bdt.audio import play_audio
+from bdt.config import (COUNTDOWN_SECONDS, IMU_BLOCK_NAMES, IMU_EXPECTED_BLOCKS, RESEARCH_LEVELS,
+                        RESEARCH_MODE, RESEARCH_ORIENT_TOL_DEG, RESEARCH_RESET_HOLD_S,
+                        RESEARCH_TIME_LIMITS)
+from bdt.data.sequence_log import write_sequence
+from bdt.research.session import DONE, OK, RESET, STATUS_TEXT, ResearchSession
+
+OK_COLOR = "#2e9d4f"
+BAD_COLOR = "#d64545"
+RED_SIDE = "#e02424"
+
+# Initial pattern fisik: warna sisi samping yang menghadap atas / bawah layar (1 putih, 2 merah).
+# A dan B: merah menghadap atas (jauh dari peserta); C dan D: merah menghadap bawah (ke peserta).
+INITIAL_SIDES = {"A": (2, 1), "B": (2, 1), "C": (1, 2), "D": (1, 2)}
+RESET_POLL_MS = 200
+
+
+class ResearchFlowMixin:
+    research = None
+    _aoi_paused = False         # True selama fase reset: tatapan tidak masuk AOI
+
+    # ------------------------------------------------------------ setup
+    def _init_research(self):
+        """Buat sesi riset dan panel status pra-tes (hanya bila RESEARCH_MODE=true)."""
+        self.research = None
+        self._aoi_paused = False
+        self._reset_canvas = None
+        self._reset_polling = False
+        if not RESEARCH_MODE:
+            return
+        keys = tuple(IMU_BLOCK_NAMES[:IMU_EXPECTED_BLOCKS])
+        self.research = ResearchSession(levels=RESEARCH_LEVELS, time_limits=RESEARCH_TIME_LIMITS,
+                                        reset_hold_s=RESEARCH_RESET_HOLD_S,
+                                        orient_tol_deg=RESEARCH_ORIENT_TOL_DEG, block_keys=keys)
+        plan = ", ".join(f"{t.variant} ({t.limit_s:g} dtk)" for t in self.research.trials)
+        print(f">>> MODE RISET: {plan}")
+        self._build_research_panel(plan)
+        self.button_0.configure(state="disabled")
+        self.bind("<Control-r>", self._research_manual_reset)
+        self.bind("<Control-R>", self._research_manual_reset)
+        self.after(300, self._research_poll_pretest)
+
+    def _build_research_panel(self, plan):
+        box = customtkinter.CTkFrame(self.side_panel, fg_color="gray20", corner_radius=6)
+        box.pack(anchor="e", pady=(6, 0), fill="x")
+        customtkinter.CTkLabel(box, text="MODE RISET", font=("Helvetica", 14, "bold"),
+                               text_color="#f0b429").pack(anchor="w", padx=6, pady=(4, 0))
+        customtkinter.CTkLabel(box, text=f"Soal: {plan}", wraplength=170, justify="left",
+                               font=("Helvetica", 12)).pack(anchor="w", padx=6)
+        self.button_ref = customtkinter.CTkButton(
+            box, text="Simpan Initial Pattern", width=150, height=32,
+            fg_color="gray30", hover_color="gray40", command=self._research_save_reference)
+        self.button_ref.pack(anchor="w", padx=6, pady=6)
+        self.research_label = customtkinter.CTkLabel(
+            box, text="", wraplength=170, justify="left", font=("Helvetica", 12))
+        self.research_label.pack(anchor="w", padx=6, pady=(0, 6))
+
+    def _live(self):
+        return self.imu.live_blocks() if self.imu is not None else {}
+
+    # ------------------------------------------------------------ pra-tes
+    def _research_save_reference(self):
+        if self.research is None or self.game_started:
+            return
+        if self.imu is None:
+            self._research_hint = "IMU tidak aktif (ENABLE_IMU=false)"
+            return
+        problems = self.research.set_reference(time.time(), self._live())
+        if problems:
+            self._research_hint = "Belum bisa disimpan:\n" + "\n".join(problems)
+            print(">>> [Riset] Initial pattern ditolak: " + "; ".join(problems))
+        else:
+            self._research_hint = "Initial pattern tersimpan " + time.strftime("%H:%M:%S")
+            print(">>> [Riset] Initial pattern disimpan: " + ", ".join(
+                f"{k} sisi {v['face']} euler {v['euler']}" for k, v in self.research.reference.items()))
+
+    def _research_poll_pretest(self):
+        """Tiap 0,3 dtk sebelum tes: status tiap blok terhadap acuan, kunci/buka tombol START."""
+        if self.research is None or self.game_started or not self.winfo_exists():
+            return
+        hint = getattr(self, "_research_hint", "")
+        if self.imu is None:
+            text, ok = "IMU tidak aktif (set ENABLE_IMU=true).\nMode riset butuh blok IMU.", False
+        else:
+            live = self._live()
+            ok = self.research.can_start(live)
+            if self.research.reference is None:
+                text = "Susun blok sesuai initial pattern,\nlalu tekan Simpan Initial Pattern."
+            else:
+                lines = []
+                for k, (st, ang) in self.research.checks(live).items():
+                    extra = f" ({ang:.0f}°)" if ang is not None else ""
+                    lines.append(f"{k}: {'✓' if st == OK else '✗ ' + STATUS_TEXT[st]}{extra}")
+                text = "\n".join(lines) + ("\nSiap: START aktif" if ok else "\nSTART terkunci")
+        if hint:
+            text = hint + "\n\n" + text
+        self.research_label.configure(text=text, text_color=OK_COLOR if ok else "gray80")
+        self.button_0.configure(state="normal" if ok else "disabled")
+        self.after(300, self._research_poll_pretest)
+
+    # ------------------------------------------------------------ soal
+    def _research_begin_trial(self):
+        """Mulai soal berikutnya (dipanggil setelah hitung mundur)."""
+        now = time.time()
+        trial = self.research.begin_trial(now)
+        level = trial.level
+        self._hide_reset_screen()
+        self.current_question = level
+        self.task_flag[level] = True
+        self.current_variant = trial.variant
+        self.level_variants[level] = trial.variant
+        self._aoi_paused = False
+        self.aoi.set_level(level)
+        if self.imu:
+            self.imu.set_level(level)               # fase "soal"
+        self.load_level_image(trial.variant)
+        self.current_level_button.configure(
+            text=f"Soal {trial.index + 1} dari {len(self.research.trials)}")
+        self.start_task = now
+        self.reset_timer()
+        self.start_timer()
+        print(f">>> [Riset] Soal {trial.index + 1}: {trial.variant}, batas {trial.limit_s:g} dtk")
+
+    def _research_on_solved(self, level):
+        """Kamera: susunan balok cocok dengan kunci jawaban."""
+        trial = self.research.solve(time.time())
+        if trial is not None:
+            self._research_after_trial(trial)
+
+    def _research_tick(self):
+        """Dipanggil dari update_timer: cek batas waktu soal aktif."""
+        trial = self.research.tick(time.time())
+        if trial is not None:
+            self._research_after_trial(trial)
+
+    def _research_after_trial(self, trial):
+        self.stop_timer()
+        self._record_level(trial.level, trial.time_s)
+        print(f">>> [Riset] Soal {trial.index + 1} ({trial.variant}): {trial.status}, {trial.time_s} dtk")
+        if self.research.phase == DONE:
+            self.end_test()
+        else:
+            self._enter_reset()
+
+    # ------------------------------------------------------------ reset antar soal
+    def _enter_reset(self):
+        nxt = self.research.next_trial
+        self._aoi_paused = True                     # tatapan selama reset tidak dihitung
+        self.aoi.set_level(0)
+        if self.imu:
+            self.imu.set_level(nxt.level, phase=RESET)  # gerakan reset dicatat terpisah
+        self.reset_timer()
+        self.image_label.grid_remove()              # gambar soal disembunyikan
+        self._show_reset_screen()
+        self._reset_polling = True
+        self._research_poll_reset()
+
+    def _research_poll_reset(self):
+        if not self._reset_polling or self.research is None or not self.winfo_exists():
+            return
+        live = self._live()
+        passed = self.research.update_reset(time.time(), live)
+        self._draw_reset_screen(self.research.checks(live))
+        if passed:
+            self._reset_done()
+        else:
+            self.after(RESET_POLL_MS, self._research_poll_reset)
+
+    def _research_manual_reset(self, event=None):
+        """Tombol cadangan operator (Ctrl+R): lanjutkan reset tanpa menunggu pola."""
+        if self.research is None or self.research.phase != RESET:
+            return
+        if self.research.manual_reset(time.time()):
+            print(">>> [Riset] Reset dilanjutkan manual oleh operator (Ctrl+R)")
+            self._reset_done()
+
+    def _reset_done(self):
+        if not self._reset_polling:
+            return
+        self._reset_polling = False
+        nxt = self.research.next_trial
+        self.run_start_countdown(COUNTDOWN_SECONDS, caption=f"Soal {nxt.index + 1} dimulai dalam",
+                                 on_done=self._research_begin_trial)
+
+    def _show_reset_screen(self):
+        size = self.frame_width
+        if self._reset_canvas is None:
+            self._reset_canvas = customtkinter.CTkCanvas(
+                self.right_inner, width=size, height=size, bg="white", highlightthickness=0)
+        self._reset_canvas.grid(row=1, column=0)
+        self.current_level_button.configure(text="Kembalikan balok ke posisi awal")
+
+    def _hide_reset_screen(self):
+        if self._reset_canvas is not None:
+            self._reset_canvas.grid_remove()
+        self.image_label.grid()
+
+    def _draw_reset_screen(self, checks):
+        """Gambar initial pattern (2x2, warna sisi samping) dengan status tiap blok."""
+        c, S = self._reset_canvas, self.frame_width
+        c.delete("all")
+        cell, gap = int(S * 0.34), int(S * 0.12)
+        strip = max(int(cell * 0.09), 6)
+        x0 = (S - 2 * cell - gap) // 2
+        y0 = int(S * 0.08)
+        positions = {"A": (0, 0), "B": (1, 0), "C": (0, 1), "D": (1, 1)}
+        for key, (col, row) in positions.items():
+            x = x0 + col * (cell + gap)
+            y = y0 + row * (cell + gap + int(S * 0.04))
+            st, _ang = checks.get(key, ("no_ref", None))
+            good = st == OK
+            c.create_rectangle(x, y, x + cell, y + cell, fill="white", outline="black", width=3)
+            top, bottom = INITIAL_SIDES.get(key, (1, 1))
+            for side, (ya, yb) in ((top, (y - strip - 4, y - 4)), (bottom, (y + cell + 4, y + cell + strip + 4))):
+                c.create_rectangle(x, ya, x + cell, yb, outline="black", width=1,
+                                   fill=RED_SIDE if side == 2 else "white")
+            c.create_text(x + cell // 2, y + cell * 0.38, text=key, fill="black",
+                          font=("Helvetica", int(cell * 0.28), "bold"))
+            c.create_text(x + cell // 2, y + cell * 0.72, fill=OK_COLOR if good else BAD_COLOR,
+                          text="✓" if good else "✗ " + STATUS_TEXT[st], width=cell - 10,
+                          font=("Helvetica", int(cell * (0.2 if good else 0.09)), "bold"))
+        c.create_text(S // 2, S - int(S * 0.03), fill="gray40",
+                      text="Atas putih semua. Strip merah = sisi samping yang merah menghadap ke situ.",
+                      font=("Helvetica", max(int(S * 0.022), 10)))
+
+    # ------------------------------------------------------------ akhir sesi
+    def _research_end_test(self):
+        """Pengganti end_test di mode riset: simpan log urutan IMU dan tampilkan ringkasan."""
+        self._reset_polling = False
+        self.current_question = 9
+        self.stop_timer()
+        imu_data = self.imu.finish() if self.imu else None
+        self.aoi.set_level(0)
+        aoi_levels = self.aoi.snapshot_levels()
+        self.et.stop()
+        self.game_started = False
+        self.gaze_dot.delete("gaze")
+        self.gaze_dot.place_forget()
+        play_audio("AUDIO/selesai.wav")
+
+        session_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        results = self.research.results()
+        print(f">>> [Riset] Sesi {session_id} selesai: " + "; ".join(
+            f"{r['variant']} {r['status']} {r['time_s']} dtk" for r in results))
+        if imu_data is not None:
+            try:
+                variants = {r["level"]: r["variant"] for r in results}
+                n_ev, n_pat = write_sequence(session_id, imu_data, variants)
+                print(f">>> [Riset] Log urutan IMU: {n_ev} langkah, {n_pat} pola")
+            except Exception as e:
+                print(f">>> [Riset] Gagal menyimpan log urutan IMU: {e}")
+        self._research_data = {"session_id": session_id, "results": results, "imu": imu_data,
+                               "aoi_levels": aoi_levels, "reference": self.research.reference_log}
+        self.after(1500, lambda: self._show_research_end(session_id, results))
+
+    def _show_research_end(self, session_id, results):
+        self.content_container.grid_remove()
+        pf = customtkinter.CTkFrame(self.top_container)
+        pf.grid(row=0, column=0, columnspan=2, sticky="nsew")
+        self.post_frame = pf
+        customtkinter.CTkLabel(pf, text="Tes selesai. Terima kasih!",
+                               font=("Helvetica", 40, "bold")).pack(pady=(60, 20))
+        lines = [f"Peserta: {self.nick_name}   ·   Sesi: {session_id}", ""]
+        for r in results:
+            reset = ""
+            if r["reset_before_s"] is not None:
+                reset = f"   (reset {r['reset_before_s']} dtk{', manual' if r['reset_manual'] else ''})"
+            lines.append(f"Soal {r['index'] + 1}  {r['variant']}:  {r['status'] or '-'}  "
+                         f"{r['time_s'] if r['time_s'] is not None else '-'} dtk{reset}")
+        customtkinter.CTkLabel(pf, text="\n".join(lines), justify="left",
+                               font=("Helvetica", 20)).pack(pady=10)
+        row = customtkinter.CTkFrame(pf, fg_color="transparent")
+        row.pack(pady=30)
+        customtkinter.CTkButton(row, text="Ulangi (peserta sama)", font=("Helvetica", 20),
+                                command=self.retry_test).pack(side="left", padx=10)
+        customtkinter.CTkButton(row, text="Peserta baru", font=("Helvetica", 20),
+                                command=self.change_player).pack(side="left", padx=10)

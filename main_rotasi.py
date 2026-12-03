@@ -7,7 +7,7 @@ import traceback
 from bdt.config import (
     ENABLE_IMU, IMU_PORT, IMU_EXPECTED_BLOCKS, IMU_BLOCK_NAMES,
     YOLO_SKIP_FRAMES, MEDIAPIPE_SKIP_FRAMES, DEBUG_MODE,
-    MAX_LEVEL, LEVEL_COUNT, COUNTDOWN_SECONDS, CUSTOM_LEVELS, LEVEL_PATHS,
+    MAX_LEVEL, LEVEL_COUNT, COUNTDOWN_SECONDS, CUSTOM_LEVELS, LEVEL_PATHS, RESEARCH_MODE,
 )  # config memuat .env: harus diimpor sebelum modul lain yang membaca env (mis. audio)
 from bdt.data.scoring import estimate_cognitive_age
 from bdt.data.session_summary import summarize_scores, print_summary
@@ -21,6 +21,7 @@ from bdt.data.sql_export import write_participant_sql
 from bdt.ui.result_pages import ResultPagesMixin
 from bdt.vision.camera_pipeline import CameraPipelineMixin, mp_hands
 from bdt.ui.game_layout import GameLayoutMixin, add_block_grid
+from bdt.ui.research_flow import ResearchFlowMixin
 from bdt.data.results import append_session, make_session_row
 from bdt.data.sequence_log import write_sequence
 
@@ -93,7 +94,7 @@ from bdt.ui.dialogs import CameraSettingsDialog, DetectionCheckDialog, OK_COLOR,
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Rotation Counter
 
 
-class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
+class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
 
     def report_callback_exception(self, exc, val, tb):
         """Capture tkinter callback exceptions with full traceback."""
@@ -115,6 +116,7 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
         self._init_detection()
         self._init_eye_tracking()
         self._init_imu()
+        self._init_research()       # mode riset (RESEARCH_MODE): no-op bila mati
 
         self.after(16, self._poll_gaze)
         self.after(100, self._refresh_aoi_rects)
@@ -146,8 +148,9 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
         # Set the maximum level from environment variable
         self.max_level = MAX_LEVEL
         
-        # Bind Enter key to skip level
-        self.bind('<Return>', self.skip_current_level)
+        # Enter = lewati level (tidak ada skip di mode riset)
+        if not RESEARCH_MODE:
+            self.bind('<Return>', self.skip_current_level)
 
     def _init_detection(self):
         """Thread YOLO, tracker rotasi, MediaPipe Hands, FPS, cache gambar level."""
@@ -216,7 +219,7 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
     def _init_imu(self):
         """Penerima IMU (bila ENABLE_IMU) beserta widget statusnya."""
         # IMU (Arduino Nano 33 IoT): hitungan flip/rotasi per level.
-        # Status hanya pemberitahuan; tidak pernah memblokir tombol START.
+        # Di mode biasa status hanya pemberitahuan; di mode riset START menunggu initial pattern.
         self.imu = None
         self.button_imu = None
         self.imu_label = None
@@ -314,6 +317,9 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
                 return None
 
     def end_test(self):
+        if self.research is not None:
+            self._research_end_test()
+            return
         self.current_question = 9
         self.reset_timer()
         self.stop_timer()
@@ -410,6 +416,9 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
         self.start_timer()
 
     def _on_level_solved(self, level):
+        if self.research is not None:
+            self._research_on_solved(level)
+            return
         if not self.task_flag[level]:
             return
         seconds = round(time.time() - self.start_task, 2)   # timer_return selalu 0
@@ -433,6 +442,8 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
     
     def skip_current_level(self, event=None):
         """Skip the current level when Enter key is pressed"""
+        if self.research is not None:
+            return
         if not hasattr(self, 'current_question') or not hasattr(self, 'timer_running') or not self.timer_running:
             return
 
@@ -480,11 +491,14 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
             return
         self.cam_dialog = CameraSettingsDialog(self)
 
-    def run_start_countdown(self, seconds):
-        """Hitung mundur di tengah layar: 3, 2, 1, Mulai! Memakai after() sehingga streaming kamera tetap berjalan."""
+    def run_start_countdown(self, seconds, caption="Permainan akan dimulai dalam", on_done=None):
+        """Hitung mundur di tengah layar: 3, 2, 1, Mulai! Memakai after() sehingga streaming kamera tetap berjalan.
+
+        on_done dipanggil setelah selesai (default: _begin_test, awal tes)."""
+        on_done = on_done or self._begin_test
         box = customtkinter.CTkFrame(self, width=620, height=340, corner_radius=20)
         box.pack_propagate(False)
-        caption = customtkinter.CTkLabel(box, text="Permainan akan dimulai dalam", font=("Helvetica", 28))
+        caption = customtkinter.CTkLabel(box, text=caption, font=("Helvetica", 28))
         caption.pack(pady=(40, 0))
         number = customtkinter.CTkLabel(box, text="", font=("Helvetica", 150, "bold"))
         number.pack(expand=True)
@@ -498,7 +512,7 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
             except Exception:
                 pass
             self.countdown_box = None
-            self._begin_test()
+            on_done()
 
         def tick(n):
             if n > 0:
@@ -525,7 +539,7 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
 
     def _on_gaze_update(self, gaze):
         self._latest_gaze = gaze
-        if not self.game_started:
+        if not self.game_started or self._aoi_paused:     # _aoi_paused: fase reset mode riset
             return
         self.aoi.on_gaze(gaze["timestamp"], gaze["x"], gaze["y"])
 
@@ -560,6 +574,8 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
         )
 
     def button_0_callback(self):
+        if self.research is not None and not self.research.can_start(self._live()):
+            return      # mode riset: START hanya bila initial pattern cocok
         # Hide the start button
         self.button_0.grid_remove()
         self.build_game_layout()
@@ -585,7 +601,11 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
         self.game_started = True
         print("START")
         self.et.start()
-        
+
+        if self.research is not None:
+            self._research_begin_trial()
+            return
+
         # Load and resize the initial image
         variant = self.get_random_variant(self.current_question)
         self.current_variant = variant
@@ -636,6 +656,8 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
             seconds = int(elapsed % 60)
             milliseconds = int((elapsed % 1) * 100)
             self.timer_label.configure(text=f"{minutes:02d}:{seconds:02d}.{milliseconds:02d}")
+            if self.research is not None:
+                self._research_tick()           # batas waktu soal (bisa menghentikan timer)
             self.after(50, self.update_timer)  # Reduced from 10ms to 50ms
 
     def start_timer(self):
