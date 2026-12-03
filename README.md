@@ -124,7 +124,8 @@ di terminal.
 |---|---|---|
 | `ENABLE_IMU` | `false` | Terima data blok IMU lewat UDP |
 | `IMU_PORT` | `8800` | Port UDP penerima. Perintah kalibrasi selalu dikirim ke port 8801 di blok |
-| `IMU_EXPECTED_BLOCKS` | `4` | Jumlah blok yang diharapkan (B1…B4) |
+| `IMU_EXPECTED_BLOCKS` | `4` | Jumlah blok yang diharapkan |
+| `IMU_BLOCK_NAMES` | `A,B,C,D` | Nama blok untuk ID firmware 1, 2, 3, 4: kiri-atas, kanan-atas, kiri-bawah, kanan-bawah |
 | `ENABLE_DB_SYNC` | `true` | Kirim file SQL di `cron/sql` ke PostgreSQL tiap 5 detik. `false` = file tetap ditulis |
 | `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | kosong | Koneksi PostgreSQL |
 
@@ -169,6 +170,17 @@ di terminal.
 |---|---|---|
 | CSV sesi | `data/sessions.csv` | Satu baris per sesi: waktu per level, AOI total dan per level, B1–B4, IMU per level, level yang dilewati |
 | Excel | `data/Data BDT IMU ET.xlsx` | Dibuat ulang dari CSV setiap sesi selesai. Tiga sheet: **Overall**, **Eye Tracker**, **IMU** |
+| Langkah IMU | `data/imu_events.csv` | Satu baris per flip/rotasi: level, varian, blok, state lama → baru (`A1 → A2`), sisi, arah rotasi, self-loop |
+| Pola IMU | `data/imu_patterns.csv` | Pola A B C D sesudah tiap langkah, mulai dari pola awal (seq 0). Untuk graph per peserta per level |
+
+**Label sisi balok** (dipakai kamera, firmware IMU, kunci jawaban, dan semua file data):
+
+| Kode | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Sisi atas | Putih | Merah | Segitiga merah kanan-atas | kanan-bawah | kiri-bawah | kiri-atas |
+
+Blok A, B, C, D berada di kiri-atas, kanan-atas, kiri-bawah, kanan-bawah. Node graph ditulis blok + kode,
+misalnya `C2` = blok C merah. Flip dari satu sisi putih ke sisi putih lain tercatat `A1 → A1` (self-loop).
 | SQL | `cron/sql/participant_*.sql` | Data peserta untuk `bdt.participant_data` dan `_history`, dikirim oleh thread `db_sync` |
 | Log error | `runtime_errors.log` | Traceback dari callback GUI dan thread |
 
@@ -208,6 +220,7 @@ bdt/
     ├── scoring.py           Usia kognitif dan cognitive fitness
     ├── session_summary.py   Angka hasil sesi dan ringkasan di konsol
     ├── results.py           sessions.csv dan leaderboard
+    ├── sequence_log.py      Log urutan langkah IMU (imu_events.csv, imu_patterns.csv)
     ├── export_xlsx.py       Ekspor Excel tiga sheet
     ├── sql_export.py        File SQL peserta
     └── db_sync.py           Koneksi PostgreSQL dan thread pengirim SQL

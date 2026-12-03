@@ -5,7 +5,7 @@ import random
 import time
 import traceback
 from bdt.config import (
-    ENABLE_IMU, IMU_PORT, IMU_EXPECTED_BLOCKS,
+    ENABLE_IMU, IMU_PORT, IMU_EXPECTED_BLOCKS, IMU_BLOCK_NAMES,
     YOLO_SKIP_FRAMES, MEDIAPIPE_SKIP_FRAMES, DEBUG_MODE,
     MAX_LEVEL, LEVEL_COUNT, COUNTDOWN_SECONDS, CUSTOM_LEVELS, LEVEL_PATHS,
 )  # config memuat .env: harus diimpor sebelum modul lain yang membaca env (mis. audio)
@@ -22,6 +22,7 @@ from bdt.ui.result_pages import ResultPagesMixin
 from bdt.vision.camera_pipeline import CameraPipelineMixin, mp_hands
 from bdt.ui.game_layout import GameLayoutMixin, add_block_grid
 from bdt.data.results import append_session, make_session_row
+from bdt.data.sequence_log import write_sequence
 
 from bdt.logging_setup import install_exception_hooks, log_exception
 install_exception_hooks()  
@@ -137,6 +138,7 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
         self.retry_button = None
         self.leaderboard_page = None
         self.skipped_levels = []    # level yang dilewati (Enter), untuk kolom "Level dilewati" di Excel
+        self.level_variants = {}    # level -> varian soal yang tampil (untuk log urutan IMU)
         self._last_n_levels = None  # jumlah level sesi terakhir (default pilihan di leaderboard)
         self.exit_action = None     # "retry" / "change_player": dibaca loop utama setelah jendela ditutup
 
@@ -221,7 +223,8 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
         self.imu_page = None
         self._imu_hint = ""
         if ENABLE_IMU:
-            self.imu = ImuReceiverThread(port=IMU_PORT, expected_blocks=IMU_EXPECTED_BLOCKS)
+            self.imu = ImuReceiverThread(port=IMU_PORT, expected_blocks=IMU_EXPECTED_BLOCKS,
+                                         block_names=IMU_BLOCK_NAMES)
             self.imu.start()
             self._build_imu_widgets()
             self.after(500, self._poll_imu)
@@ -358,10 +361,17 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
         }
         self._last_n_levels = len(self.timer_task_all)
         try:
-            append_session(make_session_row(data, self.gender_code))
+            row = make_session_row(data, self.gender_code)
+            append_session(row)
         except Exception as e:
             print(f">>> Gagal menyimpan hasil sesi (data/sessions.csv): {e}")
         else:
+            if imu_data is not None:
+                try:
+                    n_ev, n_pat = write_sequence(row["session_id"], imu_data, self.level_variants)
+                    print(f">>> Log urutan IMU: {n_ev} langkah, {n_pat} pola (data/imu_events.csv, imu_patterns.csv)")
+                except Exception as e:
+                    print(f">>> Gagal menyimpan log urutan IMU: {e}")
             try:
                 export_xlsx()
             except Exception as e:
@@ -391,6 +401,7 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
             self.imu.set_level(level)
         variant = self.get_random_variant(level)
         self.current_variant = variant
+        self.level_variants[level] = variant
         self.load_level_image(variant)
         self.current_level_button.grid_remove()
         self.show_current_level_button(level)
@@ -578,6 +589,7 @@ class TimeIn(GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkint
         # Load and resize the initial image
         variant = self.get_random_variant(self.current_question)
         self.current_variant = variant
+        self.level_variants[self.current_question] = variant
         
         # Use helper method to load image with button mode support
         self.load_level_image(variant)

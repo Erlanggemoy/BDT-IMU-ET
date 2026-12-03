@@ -37,6 +37,9 @@ try:
     IMU_EXPECTED_BLOCKS = max(1, int(os.getenv('IMU_EXPECTED_BLOCKS', '4')))
 except (ValueError, TypeError):
     IMU_EXPECTED_BLOCKS = 4
+# Nama blok untuk ID firmware 1, 2, 3, ... (posisi kiri-atas, kanan-atas, kiri-bawah, kanan-bawah).
+IMU_BLOCK_NAMES = tuple(n.strip() for n in os.getenv('IMU_BLOCK_NAMES', 'A,B,C,D').split('#', 1)[0].split(',')
+                        if n.strip()) or ('A', 'B', 'C', 'D')
 
 # Jumlah level maksimum (default 8 jika tidak diset atau tidak valid)
 try:
