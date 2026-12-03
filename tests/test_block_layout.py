@@ -16,7 +16,8 @@ def _old_order(px, py):
     xs = sorted(px)
     mid = (xs[1] + xs[2]) / 2
     idx.sort(key=lambda p: (p[0] >= mid, p[1]))
-    return [i for (_, _, i) in idx]
+    a, c, b, d = [i for (_, _, i) in idx]      # urutan lama: kolom kiri lalu kanan
+    return [a, b, c, d]                        # disusun ulang ke A B C D
 
 
 def test_square_and_order_match_old_logic():
@@ -41,7 +42,7 @@ def test_needs_four_points():
     assert not blocks_form_square([(0, 0), (100, 0), (0, 100)])
 
 
-def test_quadrant_order_left_column_then_right():
+def test_quadrant_order_is_a_b_c_d():
     # index: 0 kanan-bawah, 1 kiri-atas, 2 kanan-atas, 3 kiri-bawah
     pts = [(300, 300), (100, 100), (300, 100), (100, 300)]
-    assert quadrant_order(pts) == [1, 3, 2, 0]
+    assert quadrant_order(pts) == [1, 2, 3, 0]   # A=kiri-atas, B=kanan-atas, C=kiri-bawah, D=kanan-bawah

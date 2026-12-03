@@ -174,7 +174,7 @@ class CameraPipelineMixin:
         
             points = list(zip(pos_x, pos_y))
             if blocks_form_square(points):
-                # urutkan desain balok ke kuadran (kiri atas, kiri bawah, kanan atas, kanan bawah)
+                # urutkan desain balok ke blok A, B, C, D (kiri-atas, kanan-atas, kiri-bawah, kanan-bawah)
                 box_design_sort = [box_design[i] for i in quadrant_order(points)]
                 current_answer = LEVEL_ANSWERS.get(self.current_variant, []) if self.game_started else []
                 if (self.game_started and 1 <= self.current_question <= LEVEL_COUNT

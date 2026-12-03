@@ -4,10 +4,11 @@ import time
 #Rotation Counter
 
 # Pola 4 titik sampel (kiri, bawah, kanan, atas) pada threshold -> kode sisi balok
-# 1 = merah penuh, 2 = putih penuh, 3-6 = diagonal
+# Label sama dengan firmware IMU: 1 = putih penuh, 2 = merah penuh,
+# 3-6 = diagonal (segitiga merah di kanan-atas=3, kanan-bawah=4, kiri-bawah=5, kiri-atas=6)
 FACE_STATE_MAP = {
-    (0, 0, 0, 0): 1,
-    (255, 255, 255, 255): 2,
+    (0, 0, 0, 0): 2,
+    (255, 255, 255, 255): 1,
     (255, 255, 0, 0): 3,
     (255, 0, 0, 255): 4,
     (0, 0, 255, 255): 5,
