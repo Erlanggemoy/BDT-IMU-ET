@@ -21,3 +21,4 @@ mediapipe==0.10.14
 ultralytics
 setuptools<81
 openpyxl
+neo4j
