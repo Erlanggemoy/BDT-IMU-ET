@@ -14,3 +14,6 @@ DLL/tobii_stream_engine.dll
 /data/
 *.lnk
 .vscode/
+
+# Firmware blok IMU: SSID dan password Wi-Fi
+blok_bdt_cal2/arduino_secrets.h

@@ -19,10 +19,13 @@ def blocks_form_square(points, tol=SQUARE_TOLERANCE_PX):
 
 
 def quadrant_order(points):
-    """Index titik dalam urutan kolom kiri (atas -> bawah), lalu kolom kanan (atas -> bawah).
+    """Index 4 titik dalam urutan blok A, B, C, D (kiri-atas, kanan-atas, kiri-bawah, kanan-bawah).
 
-    Batas kiri/kanan adalah titik tengah antara x terkecil ke-2 dan ke-3.
+    Titik dibagi dulu ke kolom kiri/kanan (batas = titik tengah antara x terkecil ke-2 dan ke-3),
+    tiap kolom diurutkan atas -> bawah, lalu disusun A B C D. Cara membagi kolom sama dengan versi
+    lama (kolom kiri lalu kanan) sehingga hasilnya tetap stabil saat susunan balok sedikit miring.
     """
     xs = sorted(p[0] for p in points)
     mid = (xs[1] + xs[2]) / 2
-    return sorted(range(len(points)), key=lambda i: (points[i][0] >= mid, points[i][1]))
+    a, c, b, d = sorted(range(len(points)), key=lambda i: (points[i][0] >= mid, points[i][1]))
+    return [a, b, c, d]

@@ -23,6 +23,7 @@ Hasilnya ditampilkan di layar, disimpan ke CSV dan Excel, dan dapat dikirim ke P
 - [Instalasi lengkap](#instalasi-lengkap)
 - [Konfigurasi `.env`](#konfigurasi-env)
 - [Alur tes](#alur-tes)
+- [Mode riset](#mode-riset)
 - [Data yang dicatat](#data-yang-dicatat)
 - [Struktur kode](#struktur-kode)
 - [Alat bantu](#alat-bantu)
@@ -124,9 +125,20 @@ di terminal.
 |---|---|---|
 | `ENABLE_IMU` | `false` | Terima data blok IMU lewat UDP |
 | `IMU_PORT` | `8800` | Port UDP penerima. Perintah kalibrasi selalu dikirim ke port 8801 di blok |
-| `IMU_EXPECTED_BLOCKS` | `4` | Jumlah blok yang diharapkan (B1…B4) |
+| `IMU_EXPECTED_BLOCKS` | `4` | Jumlah blok yang diharapkan |
+| `IMU_BLOCK_NAMES` | `A,B,C,D` | Nama blok untuk ID firmware 1, 2, 3, 4: kiri-atas, kanan-atas, kiri-bawah, kanan-bawah |
 | `ENABLE_DB_SYNC` | `true` | Kirim file SQL di `cron/sql` ke PostgreSQL tiap 5 detik. `false` = file tetap ditulis |
 | `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | kosong | Koneksi PostgreSQL |
+
+### Mode riset
+
+| Flag | Default | Fungsi |
+|---|---|---|
+| `RESEARCH_MODE` | `false` | Aktifkan mode riset (butuh `ENABLE_IMU=true`). Lihat [Mode riset](#mode-riset) |
+| `RESEARCH_LEVELS` | `1b,5b` | Urutan soal. Nomor level tidak boleh kembar |
+| `RESEARCH_TIME_LIMITS` | `30,90` | Batas waktu tiap soal (detik), sebanyak jumlah soal |
+| `RESEARCH_RESET_HOLD_S` | `1` | Lama semua blok harus cocok dengan initial pattern sebelum soal berikutnya |
+| `RESEARCH_ORIENT_TOL_DEG` | `45` | Toleransi arah hadap blok terhadap initial pattern tersimpan |
 
 ---
 
@@ -142,6 +154,42 @@ di terminal.
    kunci jawaban. Tekan **Enter** untuk melewati level.
 5. **Halaman hasil.** Berisi waktu, area tatapan (AOI), heatmap B1–B4, dan halaman ke-2 untuk hasil IMU.
 6. **Leaderboard, Retry, atau Ganti Pemain.** Semua tersedia tanpa menutup aplikasi.
+
+## Mode riset
+
+Untuk pengambilan data tugas akhir: soal tetap, batas waktu, dan semua soal dimulai dari initial
+pattern yang sama. Aktif bila `RESEARCH_MODE=true`.
+
+0. **Kalibrasi sisi diagonal.** Firmware menghapus kalibrasi setiap blok menyala, dan tiap blok punya
+   dua sisi diagonal yang dikalibrasi terpisah. Letakkan keempat blok dengan sisi diagonal pertama di
+   atas dan segitiga merah di kiri-atas (state 6), tekan **Calibrate IMU** (perintah dikirim ke semua
+   blok sekaligus), lalu ulangi untuk sisi diagonal kedua. Sisi yang terlewat terbaca state 0: terminal mencetak `PERINGATAN`, layar akhir menampilkannya,
+   dan sesi ditandai di kolom `diag_uncalibrated`.
+1. **Susun initial pattern.** Atas keempat blok putih, sisi samping merah blok A dan B menghadap ke
+   atas layar (jauh dari peserta), blok C dan D menghadap ke bawah layar (ke peserta).
+2. **Simpan Initial Pattern** (panel kanan atas). Aplikasi menyimpan sisi atas dan orientasi (Euler)
+   tiap blok sebagai acuan. Simpan ulang bila ada blok yang restart.
+3. **START** hanya aktif bila keempat blok cocok dengan acuan: sisi atas sama dan selisih arah di bawah
+   `RESEARCH_ORIENT_TOL_DEG`. Panel menampilkan status tiap blok.
+4. **Soal 1 (1b, 30 dtk).** Selesai bila kamera mendeteksi susunan benar, atau timeout bila waktu habis.
+   Tidak ada skip (Enter mati).
+5. **Reset.** Gambar soal diganti gambar initial pattern dengan status tiap blok (✓ / ✗ alasan).
+   Timer berhenti dan tatapan tidak dihitung ke AOI. Gerakan blok tetap dicatat dengan fase `reset`.
+   Soal berikutnya dimulai (setelah hitung mundur) bila semua blok cocok selama `RESEARCH_RESET_HOLD_S`.
+   Bila ada blok yang tidak terbaca, operator menekan **Ctrl+R** untuk melanjutkan manual (dicatat).
+6. **Soal 2 (5b, 90 dtk)**, lalu layar akhir dengan ringkasan, **Ulangi**, atau **Peserta baru**.
+
+**Data riset** disimpan terpisah dari mode biasa, di `data/research/` (tidak menulis `data/sessions.csv`,
+Excel, maupun SQL):
+
+| File | Isi |
+|---|---|
+| `sessions.csv` | Satu baris per sesi. Kolom sesi: peserta, skenario (`levels`, `time_limits`, `normal_pattern`, toleransi), jumlah soal selesai, blok IMU yang sempat offline, sisi diagonal belum dikalibrasi yang sempat dipakai (`diag_uncalibrated`, mis. `C:+Z`; kosong = aman), acuan initial pattern (JSON) dan berapa kali disimpan. Kolom per soal berawalan `s1_`, `s2_`: varian, status (`selesai`/`timeout`), waktu, durasi reset sebelumnya dan apakah manual, flip/rotasi, AOI1/AOI2/B1–B4, waktu melihat balok, serta selisih arah tiap blok terhadap acuan saat soal mulai (`start_ang_A`…`D`) |
+| `imu_events.csv` | Langkah tiap blok, termasuk fase `reset` (format sama dengan `data/imu_events.csv`) |
+| `imu_patterns.csv` | Pola A B C D sesudah tiap langkah |
+
+Ketiganya terhubung lewat kolom `session_id`. Bila jumlah soal di `.env` diganti, baris baru ditulis ke
+`sessions_<n>soal.csv` agar kolom file lama tidak bergeser.
 
 ### Area tatapan (AOI)
 
@@ -169,8 +217,19 @@ di terminal.
 |---|---|---|
 | CSV sesi | `data/sessions.csv` | Satu baris per sesi: waktu per level, AOI total dan per level, B1–B4, IMU per level, level yang dilewati |
 | Excel | `data/Data BDT IMU ET.xlsx` | Dibuat ulang dari CSV setiap sesi selesai. Tiga sheet: **Overall**, **Eye Tracker**, **IMU** |
+| Langkah IMU | `data/imu_events.csv` | Satu baris per flip/rotasi: level, varian, blok, state lama → baru (`A1 → A2`), sisi, arah rotasi, self-loop |
+| Pola IMU | `data/imu_patterns.csv` | Pola A B C D sesudah tiap langkah, mulai dari pola awal (seq 0). Untuk graph per peserta per level |
 | SQL | `cron/sql/participant_*.sql` | Data peserta untuk `bdt.participant_data` dan `_history`, dikirim oleh thread `db_sync` |
 | Log error | `runtime_errors.log` | Traceback dari callback GUI dan thread |
+
+**Label sisi balok** (dipakai kamera, firmware IMU, kunci jawaban, dan semua file data):
+
+| Kode | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Sisi atas | Putih | Merah | Segitiga merah kanan-atas | kanan-bawah | kiri-bawah | kiri-atas |
+
+Blok A, B, C, D berada di kiri-atas, kanan-atas, kiri-bawah, kanan-bawah. Node graph ditulis blok + kode,
+misalnya `C2` = blok C merah. Flip dari satu sisi putih ke sisi putih lain tercatat `A1 → A1` (self-loop).
 
 > [!IMPORTANT]
 > Folder `data/` tidak masuk git. Cadangkan secara terpisah. Data dengan definisi AOI B1–B4 lama
@@ -190,6 +249,7 @@ bdt/
 ├── ui/
 │   ├── game_layout.py    Layout pra-game dan in-game; ukuran per mode di tabel LAYOUT
 │   ├── result_pages.py   Halaman hasil, hasil IMU, leaderboard
+│   ├── research_flow.py  Mode riset di jendela tes: status pra-tes, layar reset, akhir sesi
 │   ├── dialogs.py        Camera Settings dan Detection Check
 │   └── player_input.py   Form pemain
 ├── vision/
@@ -200,6 +260,9 @@ bdt/
 │   ├── workers.py           Thread inferensi YOLO
 │   ├── model_loader.py      Pemuatan model YOLO
 │   └── assets.py            Gambar label sisi balok
+├── research/
+│   ├── session.py        Logika mode riset: urutan soal, batas waktu, reset, cek initial pattern
+│   └── orientation.py    Selisih orientasi blok dari Euler BNO055
 ├── sensors/
 │   ├── imu_receiver.py      Penerima dan parser paket IMU (KBS4/KBS5)
 │   ├── eyetracker_module.py Wrapper Tobii Stream Engine (ctypes)
@@ -208,6 +271,8 @@ bdt/
     ├── scoring.py           Usia kognitif dan cognitive fitness
     ├── session_summary.py   Angka hasil sesi dan ringkasan di konsol
     ├── results.py           sessions.csv dan leaderboard
+    ├── sequence_log.py      Log urutan langkah IMU (imu_events.csv, imu_patterns.csv)
+    ├── research_results.py  Hasil sesi mode riset (data/research/sessions.csv)
     ├── export_xlsx.py       Ekspor Excel tiga sheet
     ├── sql_export.py        File SQL peserta
     └── db_sync.py           Koneksi PostgreSQL dan thread pengirim SQL

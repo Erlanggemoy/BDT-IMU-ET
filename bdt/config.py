@@ -1,8 +1,4 @@
-﻿"""Konfigurasi aplikasi: baca .env, flag, dan tabel level.
-
-Modul ini hanya boleh bergantung pada pustaka standar dan python-dotenv,
-supaya aman diimpor oleh modul lain tanpa impor melingkar.
-"""
+﻿"""Konfigurasi aplikasi: baca .env, flag, dan tabel level."""
 import os
 from pathlib import Path
 
@@ -41,6 +37,18 @@ try:
     IMU_EXPECTED_BLOCKS = max(1, int(os.getenv('IMU_EXPECTED_BLOCKS', '4')))
 except (ValueError, TypeError):
     IMU_EXPECTED_BLOCKS = 4
+# Nama blok untuk ID firmware 1, 2, 3, ... (posisi kiri-atas, kanan-atas, kiri-bawah, kanan-bawah).
+IMU_BLOCK_NAMES = tuple(n.strip() for n in os.getenv('IMU_BLOCK_NAMES', 'A,B,C,D').split('#', 1)[0].split(',')
+                        if n.strip()) or ('A', 'B', 'C', 'D')
+
+# Mode riset (data tugas akhir): soal tetap, batas waktu per soal, reset ke pola putih antar soal.
+from bdt.research.session import (  # noqa: E402
+    parse_hold, parse_levels, parse_time_limits, parse_tolerance)
+RESEARCH_MODE = os.getenv('RESEARCH_MODE', 'false').split('#', 1)[0].strip().lower() == 'true'
+RESEARCH_LEVELS = parse_levels(os.getenv('RESEARCH_LEVELS', '1b,5b'))
+RESEARCH_TIME_LIMITS = parse_time_limits(os.getenv('RESEARCH_TIME_LIMITS', '30,90'), len(RESEARCH_LEVELS))
+RESEARCH_RESET_HOLD_S = parse_hold(os.getenv('RESEARCH_RESET_HOLD_S', '1'))
+RESEARCH_ORIENT_TOL_DEG = parse_tolerance(os.getenv('RESEARCH_ORIENT_TOL_DEG', '45'))
 
 # Jumlah level maksimum (default 8 jika tidak diset atau tidak valid)
 try:
@@ -156,26 +164,27 @@ for _variants in LEVEL_VARIANTS.values():
                 f'Lvl {_level_num}{_variant[1]}.PNG'  # e.g., 'Lvl 1a.png'
             )
 
-# Answers for random question
+# Kunci jawaban tiap varian: [A, B, C, D] = kiri-atas, kanan-atas, kiri-bawah, kanan-bawah.
+# Kode sisi sama dengan firmware IMU: 1 putih, 2 merah, 3-6 diagonal (lihat rotation_tracker.py).
 if NORMAL_PATTERN:
     LEVEL_ANSWERS = {
-        '1a': [2,1,1,1], '1b': [2,1,1,2], '1c': [1,1,1,2], '1d': [1,2,2,1],
-        '2a': [2,1,6,1], '2b': [3,2,1,2], '2c': [2,2,5,6], '2d': [6,2,2,6],
-        '3a': [3,5,1,1], '3b': [1,5,1,6], '3c': [2,3,4,1], '3d': [6,5,3,4],
-        '4a': [6,2,1,6], '4b': [3,2,2,5], '4c': [1,5,3,1], '4d': [4,2,2,6],
-        '5a': [6,3,5,4], '5b': [5,4,6,3], '5c': [3,5,6,4], '5d': [4,4,6,6],
-        '6a': [1,4,3,1], '6b': [6,1,5,5], '6c': [5,1,1,4], '6d': [5,4,4,5],
-        '7a': [4,5,5,5], '7b': [4,5,5,6], '7c': [2,5,1,5], '7d': [1,2,3,6],
-        '8a': [6,5,6,3], '8b': [6,3,4,2], '8c': [5,6,3,5], '8d': [3,6,5,4],
+        '1a': [1,2,2,2], '1b': [1,2,2,1], '1c': [2,2,2,1], '1d': [2,1,1,2],
+        '2a': [1,6,2,2], '2b': [3,2,1,1], '2c': [1,5,1,6], '2d': [6,1,1,6],
+        '3a': [3,2,5,2], '3b': [2,2,5,6], '3c': [1,4,3,2], '3d': [6,3,5,4],
+        '4a': [6,2,1,6], '4b': [3,1,1,5], '4c': [2,3,5,2], '4d': [4,1,1,6],
+        '5a': [6,5,3,4], '5b': [5,6,4,3], '5c': [3,6,5,4], '5d': [4,6,4,6],
+        '6a': [2,3,4,2], '6b': [6,5,2,5], '6c': [5,2,2,4], '6d': [5,4,4,5],
+        '7a': [4,5,5,5], '7b': [4,5,5,6], '7c': [1,2,5,5], '7d': [2,3,1,6],
+        '8a': [6,6,5,3], '8b': [6,4,3,1], '8c': [5,3,6,5], '8d': [3,5,6,4],
     }
 else:
     LEVEL_ANSWERS = {
-        '1a': [1,2,1,2], '1b': [2,1,2,1], '1c': [2,1,1,2], '1d': [1,2,2,1],
-        '2a': [2,4,1,1], '2b': [1,6,2,2], '2c': [1,2,2,4], '2d': [2,1,1,6],
-        '3a': [4,1,5,1], '3b': [6,2,3,2], '3c': [5,1,4,1], '3d': [3,2,6,2],
-        '4a': [4,1,1,6], '4b': [6,2,2,4], '4c': [1,5,3,1], '4d': [2,3,5,2],
-        '5a': [4,3,5,6], '5b': [6,5,3,4], '5c': [6,6,6,6], '5d': [4,4,4,4],
-        '6a': [5,3,4,6], '6b': [3,5,6,4], '6c': [6,6,4,4], '6d': [4,4,6,6],
-        '7a': [3,4,6,5], '7b': [5,6,4,3], '7c': [3,6,4,5], '7d': [5,4,6,3],
-        '8a': [5,4,4,5], '8b': [3,6,6,3], '8c': [4,5,3,6], '8d': [6,3,5,4],
+        '1a': [2,2,1,1], '1b': [1,1,2,2], '1c': [1,2,2,1], '1d': [2,1,1,2],
+        '2a': [1,2,4,2], '2b': [2,1,6,1], '2c': [2,1,1,4], '2d': [1,2,2,6],
+        '3a': [4,5,2,2], '3b': [6,3,1,1], '3c': [5,4,2,2], '3d': [3,6,1,1],
+        '4a': [4,2,2,6], '4b': [6,1,1,4], '4c': [2,3,5,2], '4d': [1,5,3,1],
+        '5a': [4,5,3,6], '5b': [6,3,5,4], '5c': [6,6,6,6], '5d': [4,4,4,4],
+        '6a': [5,4,3,6], '6b': [3,6,5,4], '6c': [6,4,6,4], '6d': [4,6,4,6],
+        '7a': [3,6,4,5], '7b': [5,4,6,3], '7c': [3,4,6,5], '7d': [5,6,4,3],
+        '8a': [5,4,4,5], '8b': [3,6,6,3], '8c': [4,3,5,6], '8d': [6,5,3,4],
     }
