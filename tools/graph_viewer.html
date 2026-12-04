@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Graph Sequence BDT</title>
+<!-- Butuh internet untuk memuat library dari unpkg.
+     Data diambil sendiri dengan neo4j-driver lalu digambar dengan vis-network (library gambar yang
+     juga dipakai neovis.js). neovis 2.1.0 tidak dipakai lagi: edge di antara node yang sama-sama
+     dimuat ternyata bisa hilang (database 2 edge, tergambar 1). -->
+<script src="https://unpkg.com/neo4j-driver@5/lib/browser/neo4j-web.min.js"></script>
+<script src="https://unpkg.com/vis-network@9/standalone/umd/vis-network.min.js"></script>
+<style>
+  body { margin: 0; font-family: Segoe UI, sans-serif; display: flex; height: 100vh; }
+  #side { width: 300px; padding: 14px; box-sizing: border-box; background: #f4f4f4; overflow-y: auto; }
+  #viz { flex: 1; border-left: 1px solid #ccc; }
+  label { display: block; margin-top: 10px; font-size: 13px; color: #444; }
+  input, select, button { width: 100%; box-sizing: border-box; padding: 6px; margin-top: 3px; }
+  button { margin-top: 12px; cursor: pointer; }
+  #msg { margin-top: 10px; font-size: 13px; white-space: pre-wrap; }
+  #info { margin-top: 12px; font-size: 13px; background: #fff; padding: 8px; border: 1px solid #ddd; }
+  .lg { font-size: 12px; margin-top: 14px; line-height: 1.7; }
+  .sw { display: inline-block; width: 12px; height: 12px; border: 1px solid #888; vertical-align: middle; margin-right: 4px; }
+</style>
+</head>
+<body>
+<div id="side">
+  <b>Graph Sequence BDT</b>
+  <label>Server (bolt)<input id="url" value="bolt://127.0.0.1:7687"></label>
+  <label>User<input id="user" value="neo4j"></label>
+  <label>Password<input id="pw" type="password"></label>
+  <label>Database<input id="db" value="neo4j"></label>
+  <button id="connect">Hubungkan</button>
+  <label>Peserta / soal<select id="soal"></select></label>
+  <label>Jenis graph
+    <select id="mode">
+      <option value="blok">Per blok (State A1..D6)</option>
+      <option value="pola">Pola papan (1111 ... 5643)</option>
+    </select>
+  </label>
+  <button id="show">Tampilkan</button>
+  <div id="msg"></div>
+  <div id="info"></div>
+  <div class="lg">
+    <b>Node blok</b><br>
+    <span class="sw" style="background:#ffffff"></span>1 putih
+    <span class="sw" style="background:#d62728"></span>2 merah<br>
+    <span class="sw" style="background:#f4a582"></span>3-6 diagonal
+    <span class="sw" style="background:#999"></span>0 belum kalibrasi<br>
+    <b>Node pola</b><br>
+    <span class="sw" style="background:#a6dba0"></span>awal
+    <span class="sw" style="background:#ffd700"></span>goal (selesai)
+    <span class="sw" style="background:#fdae61"></span>akhir (tidak selesai)<br>
+    <b>Edge</b> (label = urutan langkah)<br>
+    <span style="color:#1f77b4">━</span> flip
+    <span style="color:#ff7f0e">━</span> rotate
+    <span style="color:#9467bd">━</span> self-loop
+  </div>
+</div>
+<div id="viz"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let trials = [];
+let viz = null;
+
+const STATE_COLOR = s => s === 1 ? "#ffffff" : s === 2 ? "#d62728" : s >= 3 ? "#f4a582" : "#999999";
+const num = v => (v && typeof v.toNumber === "function") ? v.toNumber() : v;
+const edgeColor = p => p.self_loop ? "#9467bd" : (p.kind === "rotate" ? "#ff7f0e" : "#1f77b4");
+
+function creds() {
+  return { url: $("url").value.trim(), user: $("user").value.trim(), pw: $("pw").value,
+           db: $("db").value.trim() || undefined };
+}
+
+async function connect() {
+  const c = creds();
+  $("msg").textContent = "Menghubungkan...";
+  const driver = neo4j.driver(c.url, neo4j.auth.basic(c.user, c.pw));
+  try {
+    const res = await driver.executeQuery(
+      "MATCH (p:Peserta)-[:MENGERJAKAN]->(s:Soal) RETURN p, s ORDER BY p.session_id, s.urutan, s.level, s.fase",
+      {}, { database: c.db });
+    trials = res.records.map(r => ({ p: r.get("p").properties, s: r.get("s").properties }));
+    $("soal").innerHTML = trials.map((t, i) => {
+      const fase = t.s.fase === "soal" ? "" : " [" + t.s.fase + "]";
+      return `<option value="${i}">${t.p.nama || "(tanpa nama)"} · ${t.p.session_id} · ${t.s.variant || ("level " + num(t.s.level))}${fase}</option>`;
+    }).join("");
+    $("msg").textContent = trials.length ? `${trials.length} soal ditemukan.` : "Belum ada data. Jalankan tools/export_neo4j.py --push.";
+    localStorage.setItem("bdtViewer", JSON.stringify({ url: c.url, user: c.user, db: c.db }));
+  } catch (e) {
+    $("msg").textContent = "Gagal: " + e.message;
+  } finally {
+    await driver.close();
+  }
+}
+
+function showInfo(t) {
+  const s = t.s, p = t.p;
+  const rows = [["Peserta", `${p.nama} (${num(p.umur) ?? "-"}, ${p.gender || "-"})`], ["Sesi", p.session_id],
+                ["Soal", `${s.variant} (urutan ${num(s.urutan) ?? "-"}, fase ${s.fase})`],
+                ["Status", s.status || "-"], ["Waktu", s.time_s != null ? num(s.time_s) + " s / " + num(s.limit_s) + " s" : "-"],
+                ["Flip / rotasi", `${num(s.flips) ?? "-"} / ${num(s.rots) ?? "-"}`]];
+  if (p.diag_uncalibrated) rows.push(["⚠ Belum kalibrasi", p.diag_uncalibrated]);
+  $("info").innerHTML = rows.map(([k, v]) => `<b>${k}</b>: ${v}`).join("<br>");
+}
+
+async function show() {
+  const t = trials[$("soal").value];
+  if (!t) { $("msg").textContent = "Hubungkan dan pilih soal dulu."; return; }
+  showInfo(t);
+  const c = creds();
+  const blok = $("mode").value === "blok";
+  const nodeQ = blok ? "MATCH (n:State {soal: $k}) RETURN n" : "MATCH (n:Pola {soal: $k}) RETURN n";
+  const edgeQ = blok
+    ? "MATCH (a:State {soal: $k})-[e:TRANSISI]->(b) RETURN a.key AS src, b.key AS dst, e ORDER BY e.seq"
+    : "MATCH (a:Pola {soal: $k})-[e:LANGKAH]->(b) RETURN a.key AS src, b.key AS dst, e ORDER BY e.seq";
+  $("msg").textContent = "Mengambil data...";
+  const driver = neo4j.driver(c.url, neo4j.auth.basic(c.user, c.pw));
+  let nodeRecs, edgeRecs;
+  try {
+    nodeRecs = (await driver.executeQuery(nodeQ, { k: t.s.key }, { database: c.db })).records;
+    edgeRecs = (await driver.executeQuery(edgeQ, { k: t.s.key }, { database: c.db })).records;
+  } catch (e) {
+    $("msg").textContent = "Gagal: " + e.message; return;
+  } finally {
+    await driver.close();
+  }
+
+  // ID node = key unik dari ekspor; ID edge = src + seq, jadi tidak ada yang saling menimpa
+  const nodes = nodeRecs.map(r => {
+    const p = r.get("n").properties;
+    if (blok) {
+      const st = num(p.state);
+      return { id: p.key, label: String(p.node), title: `Blok ${p.block}, state ${st}`,
+               color: { background: STATE_COLOR(st), border: "#333" },
+               font: { color: st === 2 ? "#ffffff" : "#000000" } };
+    }
+    const bg = p.goal ? "#ffd700" : p.awal ? "#a6dba0" : p.akhir ? "#fdae61" : "#ffffff";
+    return { id: p.key, label: String(p.pattern), title: `Pola ${p.pattern} · dikunjungi ${num(p.kunjungan)}x`,
+             color: { background: bg, border: "#333" } };
+  });
+  const edges = edgeRecs.map(r => {
+    const p = r.get("e").properties, seq = num(p.seq);
+    const title = blok
+      ? `#${seq} ${p.kind}${num(p.rot_deg) ? " " + num(p.rot_deg) + "°" : ""} · ${num(p.t_ms)} ms`
+      : `#${seq} ${p.from_node}→${p.to_node} (${p.kind}) · ${num(p.t_ms)} ms`;
+    return { id: r.get("src") + "#" + seq, from: r.get("src"), to: r.get("dst"), label: String(seq),
+             title, color: { color: edgeColor(p) } };
+  });
+
+  const options = {
+    nodes: { shape: "box", font: { size: 18, face: "Segoe UI" }, borderWidth: 2, margin: 10 },
+    edges: { arrows: { to: { enabled: true } }, font: { size: 14, align: "middle" },
+             smooth: { type: "curvedCW", roundness: 0.15 }, selfReference: { size: 25 } },
+    physics: { stabilization: { iterations: 300 } },
+  };
+  if (viz) viz.destroy();
+  viz = new vis.Network($("viz"), { nodes: new vis.DataSet(nodes), edges: new vis.DataSet(edges) }, options);
+  $("msg").textContent = `Selesai digambar: ${nodes.length} node, ${edges.length} edge.`;
+}
+
+const saved = JSON.parse(localStorage.getItem("bdtViewer") || "{}");   // password tidak disimpan
+if (saved.url) { $("url").value = saved.url; $("user").value = saved.user || "neo4j"; $("db").value = saved.db || "neo4j"; }
+$("connect").onclick = connect;
+$("show").onclick = show;
+$("soal").onchange = () => trials[$("soal").value] && showInfo(trials[$("soal").value]);
+</script>
+</body>
+</html>

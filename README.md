@@ -129,6 +129,7 @@ di terminal.
 | `IMU_BLOCK_NAMES` | `A,B,C,D` | Nama blok untuk ID firmware 1, 2, 3, 4: kiri-atas, kanan-atas, kiri-bawah, kanan-bawah |
 | `ENABLE_DB_SYNC` | `true` | Kirim file SQL di `cron/sql` ke PostgreSQL tiap 5 detik. `false` = file tetap ditulis |
 | `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | kosong | Koneksi PostgreSQL |
+| `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `NEO4J_DATABASE` | `neo4j://127.0.0.1:7687`, `neo4j`, kosong, `neo4j` | Hanya untuk `tools/export_neo4j.py --push` |
 
 ### Mode riset
 
@@ -263,6 +264,8 @@ bdt/
 ├── research/
 │   ├── session.py        Logika mode riset: urutan soal, batas waktu, reset, cek initial pattern
 │   └── orientation.py    Selisih orientasi blok dari Euler BNO055
+├── graph/
+│   └── neo4j_export.py   CSV sequence riset → node/edge → Cypher (tools/export_neo4j.py)
 ├── sensors/
 │   ├── imu_receiver.py      Penerima dan parser paket IMU (KBS4/KBS5)
 │   ├── eyetracker_module.py Wrapper Tobii Stream Engine (ctypes)
@@ -276,7 +279,7 @@ bdt/
     ├── export_xlsx.py       Ekspor Excel tiga sheet
     ├── sql_export.py        File SQL peserta
     └── db_sync.py           Koneksi PostgreSQL dan thread pengirim SQL
-tools/                    Alat bantu IMU (lihat di bawah)
+tools/                    Alat bantu IMU dan graph Neo4j (lihat di bawah)
 tests/                    Test pytest
 cron/                     execute_sql.py (pengirim SQL) dan antrean cron/sql/
 FILES/  MODEL/  AUDIO/    Gambar soal dan label, model YOLO, suara
@@ -315,6 +318,46 @@ python tools/imu_simulator.py --silent 2   # B2 berhenti mengirim (uji "offline"
 ```
 
 Jangan jalankan simulator bersamaan dengan blok asli. Paket keduanya akan bercampur karena memakai ID yang sama.
+
+### Graph sequence di Neo4j
+
+Ubah `imu_events.csv`, `imu_patterns.csv`, dan `sessions*.csv` di `data/research/` menjadi graph Neo4j,
+satu graph per peserta per soal. Fase reset antar soal tidak ikut, kecuali dengan `--reset`.
+
+```bash
+python tools/export_neo4j.py                              # tulis data/research/graph.cypher
+python tools/export_neo4j.py --push                       # sekaligus kirim ke Neo4j
+python tools/export_neo4j.py --session 20261204-091418    # hanya satu sesi
+```
+
+- **Tanpa library tambahan:** buka `graph.cypher`, salin isinya ke Neo4j Query / Browser, lalu jalankan.
+- **`--push`:** butuh `pip install neo4j` dan `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `NEO4J_DATABASE` di `.env`.
+- Impor ulang aman. Node dan edge di-MERGE dengan kunci unik, jadi data tidak dobel.
+
+Model graph:
+
+| Node / edge | Isi |
+|---|---|
+| `(:Peserta)` | `session_id`, `nama`, `umur`, `gender`, `diag_uncalibrated` |
+| `(:Peserta)-[:MENGERJAKAN]->(:Soal)` | `level`, `variant`, `status`, `time_s`, `flips`, `rots`, `reset_before_s` |
+| `(:State)-[:TRANSISI]->(:State)` | Graph per blok. Node `A1`..`D6`; edge berisi `seq`, `t_ms`, `kind`, `rot_deg`, `self_loop`. Self-loop = edge ke node sendiri |
+| `(:Soal)-[:AWAL]->(:State)` | State tiap blok saat soal mulai |
+| `(:Pola)-[:LANGKAH]->(:Pola)` | Graph pola papan, misalnya `1111 → 5111 → … → 5643`. Node berisi `awal`, `akhir`, `goal`, `kunjungan`; edge berisi blok yang digerakkan |
+| `(:Soal)-[:POLA_AWAL]->(:Pola)` | Pola saat soal mulai |
+
+Contoh query di Neo4j Browser:
+
+```cypher
+// graph per blok peserta tertentu, soal 5b
+MATCH (n:State {session_id: "20261204-091418", level: 5, fase: "soal"})
+OPTIONAL MATCH (n)-[t:TRANSISI]->(m) RETURN n, t, m
+```
+
+**Viewer:** buka `tools/graph_viewer.html` di browser (butuh internet untuk memuat library). Data diambil
+dengan neo4j-driver lalu digambar dengan vis-network, library gambar yang juga dipakai neovis.js. neovis 2.1.0
+sendiri tidak dipakai karena bisa menghilangkan edge.
+Isi password, klik **Hubungkan**, pilih peserta/soal dan jenis graph, lalu klik **Tampilkan**.
+Password tidak disimpan.
 
 ---
 
