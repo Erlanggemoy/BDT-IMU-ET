@@ -151,9 +151,11 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
         # Enter = lewati level (tidak ada skip di mode riset)
         if not RESEARCH_MODE:
             self.bind('<Return>', self.skip_current_level)
-        # Esc = keluar dari full screen (operator); F11 = kembali full screen
+                # Esc = keluar dari full screen (operator); Ctrl+F = bolak-balik full screen
+        # (F11 tidak dipakai: di banyak laptop F11 tanpa Fn = proyeksi/cast Windows)
         self.bind('<Escape>', lambda e: self.attributes('-fullscreen', False))
-        self.bind('<F11>', lambda e: self.attributes('-fullscreen', True))
+        self.bind('<Control-f>', lambda e: self.attributes('-fullscreen', not self.attributes('-fullscreen')))
+        self.bind('<Control-F>', lambda e: self.attributes('-fullscreen', not self.attributes('-fullscreen')))
 
     def _init_detection(self):
         """Thread YOLO, tracker rotasi, MediaPipe Hands, FPS, cache gambar level."""
