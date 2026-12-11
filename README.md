@@ -207,7 +207,7 @@ Ketiganya terhubung lewat kolom `session_id`. Bila jumlah soal di `.env` diganti
 
 - **AOI 1** adalah belahan kiri layar (stopwatch).
 - **AOI 2** adalah belahan kanan layar (soal).
-- **B1–B4** membagi AOI 2 lewat titik tengah gambar soal, sehingga jumlah keempatnya sama dengan AOI 2.
+- **B1–B4** membagi AOI 2 menjadi empat kuadran sama besar (480×540 px pada layar 1920×1080). Gambar soal diletakkan tepat di tengah AOI 2 dan tes berjalan full screen, sehingga garis silang gambar berimpit dengan batas kuadran. Tekan Esc untuk keluar dari full screen, F11 untuk kembali.
 - **Waktu melihat balok fisik** dihitung sebagai total waktu − AOI 1 − AOI 2.
 
 ---

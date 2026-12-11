@@ -2,13 +2,12 @@ import pytest
 from bdt.sensors.aoi import AoiTracker, build_rects, AOI_NAMES
 
 W = H = 1000
-IMG = (600, 200, 900, 500)          # gambar soal di belahan kanan, titik tengah (750, 350)
 
 
 def make(rects=True):
     tr = AoiTracker(W, H)
     if rects:
-        tr.set_rects(build_rects(W, H, IMG))
+        tr.set_rects(build_rects(W, H))
     return tr
 
 
@@ -25,36 +24,32 @@ def only(tr, *names):
         else:
             assert v == 0, k
 
-
-def test_build_rects_layout():
-    # gambar soal (1100,190)-(1800,890) -> titik tengah (1450, 540)
-    r = build_rects(1920, 1080, (1100, 190, 1800, 890))
+def test_build_rects_layout_1920x1080():
+    r = build_rects(1920, 1080)
     assert r["AOI1"] == (0, 0, 960, 1080)
     assert r["AOI2"] == (960, 0, 1920, 1080)
-    assert r["B1"] == (960, 0, 1450, 540)
-    assert r["B2"] == (1450, 0, 1920, 540)
-    assert r["B3"] == (960, 540, 1450, 1080)
-    assert r["B4"] == (1450, 540, 1920, 1080)
+    assert r["B1"] == (960, 0, 1440, 540)
+    assert r["B2"] == (1440, 0, 1920, 540)
+    assert r["B3"] == (960, 540, 1440, 1080)
+    assert r["B4"] == (1440, 540, 1920, 1080)
+
+
+def test_b1_sampai_b4_sama_besar_480x540():
+    r = build_rects(1920, 1080)
+    for k in ("B1", "B2", "B3", "B4"):
+        x1, y1, x2, y2 = r[k]
+        assert (x2 - x1, y2 - y1) == (480, 540), k
 
 
 def test_b1_sampai_b4_menutup_aoi2_tanpa_tumpang_tindih():
-    r = build_rects(1920, 1080, (1100, 190, 1800, 890))
+    r = build_rects(1920, 1080)
     area = lambda q: (q[2] - q[0]) * (q[3] - q[1])
     assert sum(area(r[k]) for k in ("B1", "B2", "B3", "B4")) == area(r["AOI2"])
 
 
-def test_build_rects_odd_size_uses_floor_midpoint():
-    r = build_rects(1000, 1000, (601, 101, 900, 500))
-    assert r["B2"] == (750, 0, 1000, 300)
-
-
-def test_titik_tengah_dijaga_di_dalam_aoi2():
-    r = build_rects(1000, 1000, (0, 0, 0, 0))          # widget belum tampil (ukuran 0)
-    assert r["B1"] == (500, 0, 500, 0) and r["B4"] == (500, 0, 1000, 1000)
-    for k in ("B1", "B2", "B3", "B4"):
-        x1, y1, x2, y2 = r[k]
-        assert x2 >= x1 and y2 >= y1
-
+def test_build_rects_ukuran_ganjil_dibulatkan_ke_bawah():
+    r = build_rects(1001, 999)
+    assert r["B1"] == (500, 0, 750, 499) and r["B4"] == (750, 499, 1001, 999)
 
 def test_first_sample_counts_nothing():
     tr = make()
@@ -90,16 +85,16 @@ def test_just_left_of_split_belongs_to_aoi1():
 
 def test_quadrant_boundaries_are_half_open():
     tr = make()
-    feed(tr, [(0, 0.75, 0.35), (30_000, 0.75, 0.35)])  # (750,350) tepat titik tengah
+    feed(tr, [(0, 0.75, 0.5), (30_000, 0.75, 0.5)])  # (750,500) tepat titik tengah
     only(tr, "AOI2", "B4")
     tr = make()
-    feed(tr, [(0, 0.749, 0.349), (30_000, 0.749, 0.349)])
+    feed(tr, [(0, 0.749, 0.499), (30_000, 0.749, 0.499)])
     only(tr, "AOI2", "B1")
     tr = make()
-    feed(tr, [(0, 0.75, 0.349), (30_000, 0.75, 0.349)])
+    feed(tr, [(0, 0.75, 0.499), (30_000, 0.75, 0.499)])
     only(tr, "AOI2", "B2")
     tr = make()
-    feed(tr, [(0, 0.749, 0.35), (30_000, 0.749, 0.35)])
+    feed(tr, [(0, 0.749, 0.5), (30_000, 0.749, 0.5)])
     only(tr, "AOI2", "B3")
 
 
@@ -141,7 +136,7 @@ def test_no_rects_does_not_touch_timestamp():
     tr = make(rects=False)
     feed(tr, [(0, 0.3, 0.3), (30_000, 0.3, 0.3)])
     only(tr)
-    tr.set_rects(build_rects(W, H, IMG))
+    tr.set_rects(build_rects(W, H))
     feed(tr, [(60_000, 0.3, 0.3)])                   # sampel "pertama" lagi
     only(tr)
     feed(tr, [(90_000, 0.3, 0.3)])
@@ -167,7 +162,7 @@ def test_snapshot_is_a_copy():
 
 def test_set_rects_copies_input():
     tr = make(rects=False)
-    rects = build_rects(W, H, IMG)
+    rects = build_rects(W, H)
     tr.set_rects(rects)
     rects.clear()
     feed(tr, [(0, 0.3, 0.3), (30_000, 0.3, 0.3)])

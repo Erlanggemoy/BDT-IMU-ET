@@ -151,6 +151,9 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
         # Enter = lewati level (tidak ada skip di mode riset)
         if not RESEARCH_MODE:
             self.bind('<Return>', self.skip_current_level)
+        # Esc = keluar dari full screen (operator); F11 = kembali full screen
+        self.bind('<Escape>', lambda e: self.attributes('-fullscreen', False))
+        self.bind('<F11>', lambda e: self.attributes('-fullscreen', True))
 
     def _init_detection(self):
         """Thread YOLO, tracker rotasi, MediaPipe Hands, FPS, cache gambar level."""
@@ -325,7 +328,7 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
         self.current_question = 9
         self.reset_timer()
         self.stop_timer()
-        self.current_level_button.grid_remove()
+        self.current_level_button.place_forget()
         imu_data = self.imu.finish() if self.imu else None
         total_gaze_duration = self.et.gaze_duration_seconds
         aoi = self.aoi.snapshot()
@@ -411,7 +414,7 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
         self.current_variant = variant
         self.level_variants[level] = variant
         self.load_level_image(variant)
-        self.current_level_button.grid_remove()
+        self.current_level_button.place_forget()
         self.show_current_level_button(level)
         self.start_task = time.time()
         self.reset_timer()
@@ -532,7 +535,7 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
         return (x, y, x + w.winfo_width(), y + w.winfo_height())
 
     def get_aoi_rects(self):
-        return build_rects(self._screen_w, self._screen_h, self._widget_rect(self.image_label))
+        return build_rects(self._screen_w, self._screen_h)
 
     def _refresh_aoi_rects(self):
         if self.game_started:
@@ -597,6 +600,9 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
         """Dipanggil setelah hitung mundur selesai: tes benar-benar dimulai."""
         self.aoi.reset()        
         self.aoi.set_level(self.current_question)
+        r = self.get_aoi_rects()
+        print(f">>> [AOI] layar {self._screen_w}x{self._screen_h}, gambar soal {self._widget_rect(self.image_label)}")
+        print(">>> [AOI] " + " | ".join(f"{k} {x2 - x1}x{y2 - y1}" for k, (x1, y1, x2, y2) in r.items()))
         if self.imu:
             self.imu.reset_counts()
             if self.research is None:       # mode riset: level IMU diset di _research_begin_trial
@@ -624,10 +630,12 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
         self.start_timer()
 
     def show_current_level_button(self, level):
+        # overlay di atas AOI2: tidak ikut layout, jadi gambar soal tetap tepat di tengah AOI2
         self.current_level_button = customtkinter.CTkLabel(
-            self.right_inner, text="Level " + str(level),
+            self.aoi2_frame, text="Level " + str(level),
             font=("Helvetica", 30, "bold"), text_color="black")
-        self.current_level_button.grid(row=0, column=0, pady=(10, 5))
+        self.current_level_button.place(relx=0.5, y=10, anchor="n")
+        self.current_level_button.lift()
     
     def show_retry_button(self):
         self.retry_button = customtkinter.CTkButton(
@@ -723,7 +731,7 @@ if __name__ == "__main__":
                 if player is not None:      # dibatalkan (tanpa SUBMIT) -> pemain sebelumnya tetap dipakai
                     nick_name, age_range_code, gender_code = player
             app = TimeIn()
-            app.after(0, lambda: app.state('zoomed'))
+            app.after(0, lambda: app.attributes('-fullscreen', True))
             app.mainloop()
             action = app.exit_action    # None bila jendela ditutup biasa -> aplikasi berhenti
     except Exception:
