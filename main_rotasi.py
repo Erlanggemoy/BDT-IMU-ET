@@ -733,7 +733,8 @@ if __name__ == "__main__":
                 if player is not None:      # dibatalkan (tanpa SUBMIT) -> pemain sebelumnya tetap dipakai
                     nick_name, age_range_code, gender_code = player
             app = TimeIn()
-            app.after(0, lambda: app.attributes('-fullscreen', True))
+            app.after(0, lambda: app.state('zoomed'))                     # tampilkan jendela dulu (seperti sebelumnya)
+            app.after(300, lambda: app.attributes('-fullscreen', True))   # baru full screen setelah jendela tampil
             app.mainloop()
             action = app.exit_action    # None bila jendela ditutup biasa -> aplikasi berhenti
     except Exception:
