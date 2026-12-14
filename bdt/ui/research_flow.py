@@ -18,7 +18,7 @@ from bdt.config import (COUNTDOWN_SECONDS, IMU_BLOCK_NAMES, IMU_EXPECTED_BLOCKS,
                         RESEARCH_LEVELS, RESEARCH_MODE, RESEARCH_ORIENT_TOL_DEG,
                         RESEARCH_RESET_HOLD_S, RESEARCH_TIME_LIMITS)
 from bdt.data.research_results import RESEARCH_DIR, append_research_row, make_research_row
-from bdt.data.sequence_log import write_sequence
+from bdt.data.sequence_log import write_aoi_sequence, write_sequence
 from bdt.research.session import DONE, OK, RESET, STATUS_TEXT, ResearchSession
 
 OK_COLOR = "#2e9d4f"
@@ -275,6 +275,7 @@ class ResearchFlowMixin:
         imu_data = self.imu.finish() if self.imu else None
         self.aoi.set_level(0)
         aoi_levels = self.aoi.snapshot_levels()
+        aoi_visits = self.aoi.snapshot_visits()
         self.et.stop()
         self.game_started = False
         self.gaze_dot.delete("gaze")
@@ -307,6 +308,13 @@ class ResearchFlowMixin:
             except Exception as e:
                 print(f">>> [Riset] Gagal menyimpan log urutan IMU: {e}")
         uncal = (imu_data or {}).get("uncalibrated") or []
+        if aoi_visits:
+            try:
+                variants = {r["level"]: r["variant"] for r in results}
+                n_aoi = write_aoi_sequence(session_id, aoi_visits, variants, out_dir=RESEARCH_DIR)
+                print(f">>> [Riset] Log urutan AOI: {n_aoi} kunjungan ({RESEARCH_DIR})")
+            except Exception as e:
+                print(f">>> [Riset] Gagal menyimpan log urutan AOI: {e}")
         if uncal:
             print(f">>> [Riset] PERINGATAN: sisi diagonal belum dikalibrasi dipakai: {', '.join(uncal)}")
         self._research_data = {"session_id": session_id, "results": results, "imu": imu_data,

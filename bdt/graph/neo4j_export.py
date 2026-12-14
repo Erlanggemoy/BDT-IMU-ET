@@ -9,10 +9,17 @@ Model:
 
   Graph per blok   : (:State {key, block, state, node:"A1"}) -[:TRANSISI {seq, t_ms, kind, ...}]-> (:State)
                      (:Soal)-[:AWAL]->(:State)   state tiap blok saat soal mulai
+                     (:Soal)-[:BLOK]->(:Blok {nama:"Block"})-[:AWAL]->(:State)   pusat graph, ke A1..D1
                      self-loop (flip putih ke putih) = edge TRANSISI dari node ke dirinya sendiri
   Graph pola papan : (:Pola {key, pattern:"5611", A..D, awal, akhir, goal, kunjungan})
                      -[:LANGKAH {seq, t_ms, block, from_node, to_node, kind}]-> (:Pola)
                      (:Soal)-[:POLA_AWAL]->(:Pola)
+   Graph tatapan    : (:Zona {key, zona:"Timer"|"A".."D", posisi, total_ms, kunjungan, awal, akhir})
+                     -[:PINDAH {seq, t_ms, dur_ms}]-> (:Zona)      sumber: aoi_events.csv
+                     (:Soal)-[:ZONA_AWAL]->(:Zona)
+                     Hierarki: (:Soal)-[:MONITOR]->(:Area Monitor)-[:MEMUAT]->(:Zona Timer)
+                               (:Area Monitor)-[:MEMUAT]->(:Area Soal)-[:MEMUAT]->(:Zona A..D)
+                     Area Soal = AOI2; berbeda dari node :Soal (soal tes).
 
 Semua node memakai kunci unik (key) dan semua edge di-MERGE dengan seq, sehingga impor ulang
 tidak membuat data dobel.
@@ -25,6 +32,9 @@ import os
 BLOCKS = ("A", "B", "C", "D")
 PHASE_TASK = "soal"
 PHASE_RESET = "reset"
+ZONE_POS = {"Timer": "stopwatch (AOI1)", "A": "kiri-atas", "B": "kanan-atas", "C": "kiri-bawah", "D": "kanan-bawah"}
+SOAL_ZONES = ("A", "B", "C", "D")         # bagian dari area Soal (AOI2)
+MIN_VISIT_MS = 100      # kunjungan lebih singkat = lirikan sekilas / tatapan melompat di batas AOI
 
 
 # ---------------------------------------------------------------- baca CSV
@@ -43,6 +53,28 @@ def load_dir(folder):
         sessions += _read(p)
     return (sessions, _read(os.path.join(folder, "imu_events.csv")),
             _read(os.path.join(folder, "imu_patterns.csv")))
+    
+def load_aoi(folder):
+    """Baca aoi_events.csv (daftar kosong bila belum ada)."""
+    return _read(os.path.join(folder, "aoi_events.csv"))
+
+
+def clean_visits(rows, min_ms=MIN_VISIT_MS):
+    """Baris aoi_events.csv satu soal -> urutan kunjungan bersih.
+
+    Kunjungan < min_ms dibuang, lalu kunjungan berurutan di zona yang sama digabung
+    (A, lirikan 40 ms ke B, A  ->  satu kunjungan A).
+    """
+    out = []
+    for r in sorted(rows, key=lambda r: int(r["seq"])):
+        dur = int(r["dur_ms"])
+        if dur < min_ms or r["zone"] not in ZONE_POS:
+            continue
+        if out and out[-1]["zone"] == r["zone"]:
+            out[-1]["dur_ms"] += dur
+        else:
+            out.append({"zone": r["zone"], "t_ms": int(r["t_ms"]), "dur_ms": dur})
+    return out
 
 
 def _num(v):
@@ -79,7 +111,7 @@ def _session_trials(row):
     return out
 
 
-def build_graph(sessions, events, patterns, include_reset=False, only_sessions=None):
+def build_graph(sessions, events, patterns, include_reset=False, only_sessions=None, aoi=None, min_visit_ms=MIN_VISIT_MS):
     """Kembalikan dict daftar baris untuk tiap jenis node/edge (siap untuk UNWIND)."""
     phases = {PHASE_TASK, PHASE_RESET} if include_reset else {PHASE_TASK}
     keep = (lambda sid: sid in only_sessions) if only_sessions else (lambda sid: True)
@@ -107,9 +139,17 @@ def build_graph(sessions, events, patterns, include_reset=False, only_sessions=N
         t = trials.setdefault((sid, int(e["level"]), phase),
                               {"variant": e.get("variant", ""), "patterns": [], "events": {}})
         t["events"].setdefault(int(e["seq"]), e)
+    for a in aoi or []:                 # tatapan hanya tercatat di fase soal
+        sid = a["session_id"]
+        if not keep(sid):
+                continue
+        t = trials.setdefault((sid, int(a["level"]), PHASE_TASK),
+                              {"variant": a.get("variant", ""), "patterns": [], "events": {}})
+        t.setdefault("aoi", []).append(a)
 
     g = {k: [] for k in ("peserta", "soal", "state", "awal", "transisi", "pola", "pola_awal",
-                         "langkah")}
+                         "langkah", "zona", "zona_awal", "pindah", "area", "monitor", "memuat_area", "memuat_zona",
+                         "blok", "blok_awal")}
 
     for sid in sorted({k[0] for k in trials} | set(sess)):
         r = sess.get(sid, {})
@@ -156,6 +196,50 @@ def build_graph(sessions, events, patterns, include_reset=False, only_sessions=N
                 "from_face": e.get("from_face", ""), "to_face": e.get("to_face", "")})
         g["state"] += states.values()
 
+        # node Block -> state awal tiap blok (pola seq 0, normalnya A1..D1)
+        if states:
+            root = f"{key}|Block"
+            g["blok"].append({"key": root, "soal": key, "session_id": sid, "level": lvl, "fase": phase,
+                              "nama": "Block", "perpindahan": len(evs)})
+            for b in BLOCKS:
+                st = pats[0].get(b, "") if pats else ""
+                if st not in ("", "-"):
+                    g["blok_awal"].append({"src": root, "dst": state(b, st)})
+
+        # ---- graph tatapan (Timer + zona A-D)
+        gaze = clean_visits(t.get("aoi", []), min_visit_ms)
+        if gaze:
+            base = {"soal": key, "session_id": sid, "level": lvl, "fase": phase}
+            # kelima zona selalu dibuat; zona yang tidak pernah dilihat = 0 ms
+            zonas = {zn: {**base, "key": f"{key}|{zn}", "zona": zn, "posisi": pos, "total_ms": 0,
+                          "kunjungan": 0, "awal": False, "akhir": False}
+                     for zn, pos in ZONE_POS.items()}
+            for v in gaze:
+                zonas[v["zone"]]["total_ms"] += v["dur_ms"]
+                zonas[v["zone"]]["kunjungan"] += 1
+            zonas[gaze[0]["zone"]]["awal"] = True
+            zonas[gaze[-1]["zone"]]["akhir"] = True
+            g["zona"] += zonas.values()
+            g["zona_awal"].append({"soal": key, "zona": f"{key}|{gaze[0]['zone']}"})
+            for i, (v1, v2) in enumerate(zip(gaze, gaze[1:]), start=1):
+                g["pindah"].append({"src": f"{key}|{v1['zone']}", "dst": f"{key}|{v2['zone']}",
+                                    "seq": i, "t_ms": v2["t_ms"], "dur_ms": v1["dur_ms"]})
+
+            # hierarki: Monitor -> Timer, Monitor -> Soal (AOI2) -> A..D
+            in_soal = [v["zone"] in SOAL_ZONES for v in gaze]
+            soal_ms = sum(zonas[zn]["total_ms"] for zn in SOAL_ZONES)
+            mon, soal = f"{key}|Monitor", f"{key}|Soal"
+            g["area"] += [
+                {**base, "key": mon, "nama": "Monitor", "total_ms": soal_ms + zonas["Timer"]["total_ms"],
+                 "pindah": len(gaze) - 1, "zona_dilihat": sum(1 for z in zonas.values() if z["kunjungan"])},
+                {**base, "key": soal, "nama": "Soal", "total_ms": soal_ms,
+                 # berapa kali tatapan masuk ke area soal (dari Timer atau di awal)
+                 "kunjungan": sum(1 for i, s in enumerate(in_soal) if s and (i == 0 or not in_soal[i - 1]))}]
+            g["monitor"].append({"soal": key, "area": mon})
+            g["memuat_area"].append({"src": mon, "dst": soal})
+            g["memuat_zona"] += [{"src": mon, "dst": f"{key}|Timer"}] + \
+                                [{"src": soal, "dst": f"{key}|{zn}"} for zn in SOAL_ZONES]
+
         # ---- graph pola papan
         if not pats:
             continue
@@ -190,6 +274,9 @@ CONSTRAINTS = [
     "CREATE CONSTRAINT soal_key IF NOT EXISTS FOR (n:Soal) REQUIRE n.key IS UNIQUE",
     "CREATE CONSTRAINT state_key IF NOT EXISTS FOR (n:State) REQUIRE n.key IS UNIQUE",
     "CREATE CONSTRAINT pola_key IF NOT EXISTS FOR (n:Pola) REQUIRE n.key IS UNIQUE",
+    "CREATE CONSTRAINT zona_key IF NOT EXISTS FOR (n:Zona) REQUIRE n.key IS UNIQUE",
+    "CREATE CONSTRAINT area_key IF NOT EXISTS FOR (n:Area) REQUIRE n.key IS UNIQUE",
+    "CREATE CONSTRAINT blok_key IF NOT EXISTS FOR (n:Blok) REQUIRE n.key IS UNIQUE",
 ]
 
 _QUERIES = [
@@ -207,6 +294,22 @@ _QUERIES = [
                   "MERGE (s)-[:POLA_AWAL]->(n)"),
     ("langkah", "UNWIND $rows AS r MATCH (a:Pola {key: r.src}), (b:Pola {key: r.dst}) "
                 "MERGE (a)-[e:LANGKAH {seq: r.seq}]->(b) SET e += EDGE_PROPS"),
+        ("zona", "UNWIND $rows AS r MERGE (n:Zona {key: r.key}) SET n += r"),
+    ("zona_awal", "UNWIND $rows AS r MATCH (s:Soal {key: r.soal}), (n:Zona {key: r.zona}) "
+                  "MERGE (s)-[:ZONA_AWAL]->(n)"),
+    ("pindah", "UNWIND $rows AS r MATCH (a:Zona {key: r.src}), (b:Zona {key: r.dst}) "
+               "MERGE (a)-[e:PINDAH {seq: r.seq}]->(b) SET e += EDGE_PROPS"),
+    ("area", "UNWIND $rows AS r MERGE (n:Area {key: r.key}) SET n += r"),
+    ("monitor", "UNWIND $rows AS r MATCH (s:Soal {key: r.soal}), (n:Area {key: r.area}) "
+                "MERGE (s)-[:MONITOR]->(n)"),
+    ("memuat_area", "UNWIND $rows AS r MATCH (a:Area {key: r.src}), (b:Area {key: r.dst}) "
+                    "MERGE (a)-[:MEMUAT]->(b)"),
+    ("memuat_zona", "UNWIND $rows AS r MATCH (a:Area {key: r.src}), (b:Zona {key: r.dst}) "
+                    "MERGE (a)-[:MEMUAT]->(b)"),
+    ("blok", "UNWIND $rows AS r MERGE (n:Blok {key: r.key}) SET n += r "
+             "WITH n, r MATCH (s:Soal {key: r.soal}) MERGE (s)-[:BLOK]->(n)"),
+    ("blok_awal", "UNWIND $rows AS r MATCH (a:Blok {key: r.src}), (b:State {key: r.dst}) "
+                  "MERGE (a)-[:AWAL]->(b)"),
 ]
 # properti edge = semua kolom kecuali src/dst (kunci node), tanpa butuh plugin APOC
 _EDGE_PROPS = "r {.*, src: null, dst: null}"

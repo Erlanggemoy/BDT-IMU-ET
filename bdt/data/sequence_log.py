@@ -18,6 +18,9 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 EVENTS_FILE = "imu_events.csv"
 PATTERNS_FILE = "imu_patterns.csv"
 
+AOI_FILE = "aoi_events.csv"
+AOI_FIELDS = ["session_id", "level", "variant", "seq", "t_ms", "dur_ms", "zone"]
+
 EVENT_FIELDS = ["session_id", "level", "variant", "phase", "seq", "t_ms", "time", "block",
                 "from_state", "to_state", "from_face", "to_face", "kind", "rot_deg", "self_loop",
                 "from_node", "to_node"]
@@ -96,3 +99,24 @@ def write_sequence(session_id, sequence, variants=None, out_dir=DATA_DIR):
     n_pat = _append(os.path.join(out_dir, PATTERNS_FILE), pattern_fields(sequence["block_keys"]),
                     pattern_rows(session_id, sequence, variants))
     return n_ev, n_pat
+
+
+
+def aoi_rows(session_id, visits, variants=None):
+    """Satu baris per kunjungan zona (AOI1, A-D); seq mulai dari 1 di tiap level.
+
+    Belum difilter: lirikan singkat tetap dicatat, penyaringan dilakukan saat ekspor graph.
+    """
+    variants = variants or {}
+    seq = {}
+    for v in visits:
+        lvl = v["level"]
+        seq[lvl] = seq.get(lvl, 0) + 1
+        yield {"session_id": session_id, "level": lvl, "variant": variants.get(lvl, ""),
+               "seq": seq[lvl], "t_ms": v["t_ms"], "dur_ms": round(v["dur_s"] * 1000),
+               "zone": v["zone"]}
+
+
+def write_aoi_sequence(session_id, visits, variants=None, out_dir=DATA_DIR):
+    """Tambahkan urutan kunjungan AOI satu sesi ke aoi_events.csv. Mengembalikan jumlah baris."""
+    return _append(os.path.join(out_dir, AOI_FILE), AOI_FIELDS, aoi_rows(session_id, visits, variants))

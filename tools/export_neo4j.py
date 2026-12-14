@@ -22,7 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from bdt.graph.neo4j_export import build_graph, load_dir, statements, summary, to_cypher_text  # noqa: E402
+from bdt.graph.neo4j_export import (MIN_VISIT_MS, build_graph, load_aoi, load_dir, statements,  # noqa: E402
+                                    summary, to_cypher_text)
 
 
 def push(stmts):
@@ -58,13 +59,15 @@ def main():
     ap.add_argument("--session", action="append", help="hanya session_id ini (boleh berulang)")
     ap.add_argument("--reset", action="store_true", help="ikutkan fase reset antar soal")
     ap.add_argument("--push", action="store_true", help="kirim langsung ke Neo4j (lihat .env)")
+    ap.add_argument("--min-ms", type=int, default=MIN_VISIT_MS, help=f"kunjungan AOI lebih singkat dari ini dibuang (default {MIN_VISIT_MS})")
     a = ap.parse_args()
 
     sessions, events, patterns = load_dir(a.dir)
     if not (events or patterns):
         sys.exit(f"Tidak ada imu_events.csv / imu_patterns.csv di {a.dir}")
     g = build_graph(sessions, events, patterns, include_reset=a.reset,
-                    only_sessions=set(a.session) if a.session else None)
+                    only_sessions=set(a.session) if a.session else None,
+                    aoi=load_aoi(a.dir), min_visit_ms=a.min_ms)
     if not g["soal"]:
         sys.exit("Tidak ada soal yang cocok (cek --session).")
     stmts = statements(g)
@@ -74,7 +77,7 @@ def main():
         f.write(to_cypher_text(stmts))
     n = summary(g)
     print(f"{n['peserta']} peserta, {n['soal']} soal, {n['state']} state, {n['transisi']} transisi, "
-          f"{n['pola']} pola, {n['langkah']} langkah")
+          f"{n['pola']} pola, {n['langkah']} langkah, {n['zona']} zona, {n['pindah']} pindah tatapan")
     print(f"Ditulis: {out}")
     if a.push:
         push(stmts)

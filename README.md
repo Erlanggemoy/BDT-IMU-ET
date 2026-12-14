@@ -188,8 +188,9 @@ Excel, maupun SQL):
 | `sessions.csv` | Satu baris per sesi. Kolom sesi: peserta, skenario (`levels`, `time_limits`, `normal_pattern`, toleransi), jumlah soal selesai, blok IMU yang sempat offline, sisi diagonal belum dikalibrasi yang sempat dipakai (`diag_uncalibrated`, mis. `C:+Z`; kosong = aman), acuan initial pattern (JSON) dan berapa kali disimpan. Kolom per soal berawalan `s1_`, `s2_`: varian, status (`selesai`/`timeout`), waktu, durasi reset sebelumnya dan apakah manual, flip/rotasi, AOI1/AOI2/B1–B4, waktu melihat balok, serta selisih arah tiap blok terhadap acuan saat soal mulai (`start_ang_A`…`D`) |
 | `imu_events.csv` | Langkah tiap blok, termasuk fase `reset` (format sama dengan `data/imu_events.csv`) |
 | `imu_patterns.csv` | Pola A B C D sesudah tiap langkah |
+| `aoi_events.csv` | Urutan kunjungan tatapan per soal: zona (`Timer`, `A`–`D`), waktu mulai (`t_ms`), dan lama (`dur_ms`). Data mentah tanpa filter; fase reset tidak dicatat. Hanya ada bila eye tracker aktif |
 
-Ketiganya terhubung lewat kolom `session_id`. Bila jumlah soal di `.env` diganti, baris baru ditulis ke
+Keempatnya terhubung lewat kolom `session_id`. Bila jumlah soal di `.env` diganti, baris baru ditulis ke
 `sessions_<n>soal.csv` agar kolom file lama tidak bergeser.
 
 ### Area tatapan (AOI)
@@ -274,7 +275,7 @@ bdt/
     ├── scoring.py           Usia kognitif dan cognitive fitness
     ├── session_summary.py   Angka hasil sesi dan ringkasan di konsol
     ├── results.py           sessions.csv dan leaderboard
-    ├── sequence_log.py      Log urutan langkah IMU (imu_events.csv, imu_patterns.csv)
+    ├── sequence_log.py      Log urutan langkah IMU dan tatapan (imu_events, imu_patterns, aoi_events)
     ├── research_results.py  Hasil sesi mode riset (data/research/sessions.csv)
     ├── export_xlsx.py       Ekspor Excel tiga sheet
     ├── sql_export.py        File SQL peserta
@@ -321,13 +322,14 @@ Jangan jalankan simulator bersamaan dengan blok asli. Paket keduanya akan bercam
 
 ### Graph sequence di Neo4j
 
-Ubah `imu_events.csv`, `imu_patterns.csv`, dan `sessions*.csv` di `data/research/` menjadi graph Neo4j,
-satu graph per peserta per soal. Fase reset antar soal tidak ikut, kecuali dengan `--reset`.
+Ubah `imu_events.csv`, `imu_patterns.csv`, `aoi_events.csv`, dan `sessions*.csv` di `data/research/`
+menjadi graph Neo4j, satu graph per peserta per soal. Fase reset antar soal tidak ikut, kecuali dengan `--reset`.
 
 ```bash
 python tools/export_neo4j.py                              # tulis data/research/graph.cypher
 python tools/export_neo4j.py --push                       # sekaligus kirim ke Neo4j
 python tools/export_neo4j.py --session 20261204-091418    # hanya satu sesi
+python tools/export_neo4j.py --min-ms 150                 # ambang kunjungan tatapan (default 100 ms)
 ```
 
 - **Tanpa library tambahan:** buka `graph.cypher`, salin isinya ke Neo4j Query / Browser, lalu jalankan.
@@ -342,8 +344,14 @@ Model graph:
 | `(:Peserta)-[:MENGERJAKAN]->(:Soal)` | `level`, `variant`, `status`, `time_s`, `flips`, `rots`, `reset_before_s` |
 | `(:State)-[:TRANSISI]->(:State)` | Graph per blok. Node `A1`..`D6`; edge berisi `seq`, `t_ms`, `kind`, `rot_deg`, `self_loop`. Self-loop = edge ke node sendiri |
 | `(:Soal)-[:AWAL]->(:State)` | State tiap blok saat soal mulai |
+| `(:Soal)-[:BLOK]->(:Blok)` | Node `Block`, pusat graph per blok. Berisi `perpindahan` (jumlah flip/rotasi semua blok) |
+| `(:Blok)-[:AWAL]->(:State)` | `Block` menuju state awal tiap blok saat soal mulai, normalnya `A1`–`D1` |
 | `(:Pola)-[:LANGKAH]->(:Pola)` | Graph pola papan, misalnya `1111 → 5111 → … → 5643`. Node berisi `awal`, `akhir`, `goal`, `kunjungan`; edge berisi blok yang digerakkan |
 | `(:Soal)-[:POLA_AWAL]->(:Pola)` | Pola saat soal mulai |
+| `(:Zona)-[:PINDAH]->(:Zona)` | Graph tatapan, misalnya `Timer → A → D`. Node berisi `total_ms`, `kunjungan`, `awal`, `akhir`; edge berisi `seq`, `t_ms` (waktu tiba), `dur_ms` (lama di zona asal) |
+| `(:Soal)-[:ZONA_AWAL]->(:Zona)` | Zona pertama yang dilihat |
+| `(:Soal)-[:MONITOR]->(:Area)` | Area `Monitor`: total waktu melihat layar, jumlah perpindahan, jumlah zona yang dilihat |
+| `(:Area)-[:MEMUAT]->(:Area)` / `(:Zona)` | Hierarki: `Monitor` memuat `Timer` dan `Soal`; `Soal` memuat `A`–`D` |
 
 Contoh query di Neo4j Browser:
 
@@ -353,10 +361,30 @@ MATCH (n:State {session_id: "20261204-091418", level: 5, fase: "soal"})
 OPTIONAL MATCH (n)-[t:TRANSISI]->(m) RETURN n, t, m
 ```
 
+```cypher
+// urutan perpindahan tatapan satu peserta, soal 5b
+MATCH (a:Zona {session_id: "<session_id>", level: 5})-[p:PINDAH]->(b)
+RETURN p.seq AS urutan, a.zona AS dari, b.zona AS ke, p.t_ms AS tiba_ms ORDER BY urutan
+```
+
+**Membaca graph tatapan:**
+
+- Node `Zona` adalah `Timer` (AOI 1) dan `A`–`D` (B1–B4, dinamai sama dengan blok di posisi yang sama).
+- Node `Area` adalah gabungan: `Soal` (AOI 2 = A + B + C + D) dan `Monitor` (Timer + Soal). Node ini berbeda
+  dari node `:Soal`, yaitu soal tes yang dikerjakan.
+- Edge `PINDAH` adalah perpindahan tatapan. Edge `MEMUAT` hanya menunjukkan hierarki.
+- Kunjungan di bawah 100 ms dibuang saat ekspor, lalu kunjungan berurutan di zona yang sama digabung. Karena
+  itu totalnya bisa sedikit berbeda dari AOI di `sessions.csv`.
+- Ambang diatur dengan `--min-ms`. Sebelum mengirim ulang dengan ambang berbeda, hapus graph tatapan lama:
+  `MATCH (n) WHERE n:Zona OR n:Area DETACH DELETE n`.
+- Tatapan ke luar layar, misalnya ke balok fisik, tidak dicatat sebagai zona. `Timer → A` berarti A adalah zona
+  layar berikutnya yang dilihat, meskipun di antaranya peserta sempat melihat balok.
+
 **Viewer:** buka `tools/graph_viewer.html` di browser (butuh internet untuk memuat library). Data diambil
 dengan neo4j-driver lalu digambar dengan vis-network, library gambar yang juga dipakai neovis.js. neovis 2.1.0
 sendiri tidak dipakai karena bisa menghilangkan edge.
-Isi password, klik **Hubungkan**, pilih peserta/soal dan jenis graph, lalu klik **Tampilkan**.
+Isi password, klik **Hubungkan**, pilih peserta/soal dan jenis graph (per blok, pola papan,
+atau tatapan), lalu klik **Tampilkan**.
 Password tidak disimpan.
 
 ---

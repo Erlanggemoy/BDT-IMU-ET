@@ -1,4 +1,5 @@
 AOI_NAMES = ("AOI1", "AOI2", "B1", "B2", "B3", "B4")
+ZONES = {"AOI1": "Timer", "B1": "A", "B2": "B", "B3": "C", "B4": "D"}
 
 
 def build_rects(screen_w, screen_h):
@@ -32,12 +33,18 @@ class AoiTracker:
         self.dwell = {k: 0.0 for k in AOI_NAMES}
         self.level = 0                  # 0 = durasi per level tidak dicatat
         self.level_dwell = {}           # level -> {AOI: detik}
+        self.visits = []
+        self._visit = None
+        self._level_t0 = {}
 
     def reset(self):
         self._prev_ts = None
         self.dwell = {k: 0.0 for k in AOI_NAMES}
         self.level = 0
         self.level_dwell = {}
+        self.visits = []
+        self._visit = None
+        self._level_t0 = {}
 
     def set_level(self, level):
         """Level aktif untuk catatan per level. 0 = berhenti mencatat per level."""
@@ -60,15 +67,42 @@ class AoiTracker:
         gx = x_norm * self.screen_w
         gy = y_norm * self.screen_h
         level = self.level
+        zone = None                                         # BARU
         for name, (x1, y1, x2, y2) in rects.items():
             if x1 <= gx < x2 and y1 <= gy < y2:
                 self.dwell[name] += dt
+                zone = ZONES.get(name, zone)                # BARU
                 if level > 0:
                     row = self.level_dwell.get(level)
                     if row is None:
                         row = self.level_dwell[level] = {k: 0.0 for k in AOI_NAMES}
                     row[name] += dt
+        if level > 0 and zone is not None:                  # BARU
+            self._track_visit(level, zone, ts_us, dt)
+            
+    def _track_visit(self, level, zone, ts_us, dt):
+        """Sampel berurutan di zona yang sama digabung jadi satu kunjungan.
 
+        Dipanggil dari thread eye tracker; hanya fungsi ini yang mengubah visits/_visit.
+        Pergantian level ikut menutup kunjungan, jadi aman walau set_level dipanggil dari thread lain.
+        """
+        start_us = ts_us - dt * 1_000_000           # sampel sebelumnya = awal kunjungan
+        t0 = self._level_t0.setdefault(level, start_us)
+        v = self._visit
+        if v is not None and v["level"] == level and v["zone"] == zone:
+            v["dur_s"] += dt
+            return
+        if v is not None:
+            self.visits.append(v)
+        self._visit = {"level": level, "zone": zone, "t_ms": round((start_us - t0) / 1000), "dur_s": dt}
+
+    def snapshot_visits(self):
+        """Urutan kunjungan zona (termasuk yang masih berjalan): [{level, zone, t_ms, dur_s}]."""
+        out = list(self.visits)
+        if self._visit is not None:
+            out.append(dict(self._visit))
+        return out
+            
     def snapshot(self):
         return dict(self.dwell)
 

@@ -1,6 +1,6 @@
 import csv
 
-from bdt.graph.neo4j_export import build_graph, literal, load_dir, statements, to_cypher_text
+from bdt.graph.neo4j_export import CONSTRAINTS, build_graph, clean_visits, literal, load_dir, statements, to_cypher_text
 
 SID = "20261204-091418"
 SESSION = {"session_id": SID, "timestamp": "2026-12-04T09:14:18", "name": "Bintang", "age": "20",
@@ -139,9 +139,10 @@ def test_literal_cypher():
 def test_statements_dan_teks_cypher():
     g = graph()
     st = statements(g)
-    assert all("IF NOT EXISTS" in q for q, rows in st[:4]) and all(rows is None for _, rows in st[:4])
-    assert all(rows for _, rows in st[4:])
-    assert all("$rows" in q for q, _ in st[4:])
+    n = len(CONSTRAINTS)
+    assert all("IF NOT EXISTS" in q for q, rows in st[:n]) and all(rows is None for _, rows in st[:n])
+    assert all(rows for _, rows in st[n:])
+    assert all("$rows" in q for q, _ in st[n:])
     text = to_cypher_text(st)
     assert "$rows" not in text and "EDGE_PROPS" not in text
     assert "MERGE (a)-[e:TRANSISI {seq: r.seq}]->(b) SET e += r {.*, src: null, dst: null}" in text
@@ -168,3 +169,65 @@ def test_load_dir_gabung_sessions(tmp_path):
     assert [s["session_id"] for s in sessions] == ["lama", SID]
     assert len(events) == len(EVENTS) and len(patterns) == len(PATTERNS)
     assert load_dir(str(tmp_path / "kosong")) == ([], [], [])
+
+# ---- graph tatapan
+
+def _aoi(seq, zone, t_ms, dur_ms, level=1):
+    return {"session_id": SID, "level": str(level), "variant": "1b", "seq": str(seq),
+            "t_ms": str(t_ms), "dur_ms": str(dur_ms), "zone": zone}
+
+
+def test_clean_visits_buang_lirikan_lalu_gabung():
+    rows = [_aoi(1, "A", 0, 300), _aoi(2, "B", 300, 40), _aoi(3, "A", 340, 200),
+            _aoi(4, "Timer", 540, 150)]
+    assert clean_visits(rows) == [{"zone": "A", "t_ms": 0, "dur_ms": 500},
+                                  {"zone": "Timer", "t_ms": 540, "dur_ms": 150}]
+
+
+def test_graph_tatapan():
+    aoi = [_aoi(1, "Timer", 0, 200), _aoi(2, "A", 200, 300), _aoi(3, "Timer", 500, 150),
+           _aoi(4, "A", 650, 100), _aoi(5, "D", 750, 250)]
+    g = graph(aoi=aoi)
+    z = {r["zona"]: r for r in g["zona"]}
+    assert set(z) == {"Timer", "A", "B", "C", "D"}            # zona tak dilihat tetap ada
+    assert z["A"]["kunjungan"] == 2 and z["A"]["total_ms"] == 400 and z["A"]["posisi"] == "kiri-atas"
+    assert z["B"]["total_ms"] == 0 and z["Timer"]["awal"] and z["D"]["akhir"]
+    assert [(e["src"].rsplit("|", 1)[1], e["dst"].rsplit("|", 1)[1], e["seq"]) for e in g["pindah"]] \
+        == [("Timer", "A", 1), ("A", "Timer", 2), ("Timer", "A", 3), ("A", "D", 4)]
+    assert g["zona_awal"] == [{"soal": f"{SID}|1", "zona": f"{SID}|1|Timer"}]
+
+
+def test_hierarki_monitor_timer_soal():
+    g = graph(aoi=[_aoi(1, "Timer", 0, 200), _aoi(2, "A", 200, 300), _aoi(3, "Timer", 500, 150),
+                   _aoi(4, "A", 650, 100), _aoi(5, "D", 750, 250)])
+    a = {r["nama"]: r for r in g["area"]}
+    assert a["Monitor"]["total_ms"] == 1000 and a["Monitor"]["pindah"] == 4
+    assert a["Monitor"]["zona_dilihat"] == 3
+    assert a["Soal"]["total_ms"] == 650 and a["Soal"]["kunjungan"] == 2     # A..D = AOI2
+    k = f"{SID}|1"
+    assert g["monitor"] == [{"soal": k, "area": f"{k}|Monitor"}]
+    assert g["memuat_area"] == [{"src": f"{k}|Monitor", "dst": f"{k}|Soal"}]
+    assert sorted((e["src"].rsplit("|", 1)[1], e["dst"].rsplit("|", 1)[1]) for e in g["memuat_zona"]) == \
+        [("Monitor", "Timer"), ("Soal", "A"), ("Soal", "B"), ("Soal", "C"), ("Soal", "D")]
+
+
+def test_tanpa_aoi_graph_tatapan_kosong():
+    g = graph()
+    assert g["zona"] == [] and g["pindah"] == [] and g["area"] == []
+
+
+# ---- node Block
+
+def test_node_block_ke_state_awal():
+    g = graph()
+    k = f"{SID}|5"
+    n = {r["key"]: r for r in g["blok"]}
+    assert n[f"{k}|Block"]["nama"] == "Block" and n[f"{k}|Block"]["perpindahan"] == 4
+    assert [e for e in g["blok_awal"] if e["src"] == f"{k}|Block"] == \
+        [{"src": f"{k}|Block", "dst": f"{k}|{b}1"} for b in "ABCD"]
+    assert len(g["transisi"]) == 6                            # edge flip/rotasi tidak berubah
+
+
+def test_node_block_tanpa_data_imu():
+    g = build_graph([], [], [], aoi=[_aoi(1, "Timer", 0, 200)])
+    assert g["blok"] == [] and g["blok_awal"] == []

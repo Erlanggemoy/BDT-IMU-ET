@@ -214,3 +214,31 @@ def test_snapshot_levels_adalah_salinan():
     snap = tr.snapshot_levels()
     snap[1]["AOI2"] = 999
     assert tr.snapshot_levels()[1]["AOI2"] == pytest.approx(0.1)
+    
+# ---- urutan kunjungan zona (graph tatapan)
+
+def test_kunjungan_zona_berurutan():
+    tr = make()
+    tr.set_level(1)
+    # (200,500) AOI1 -> (600,200) kuadran B1 = zona A -> (900,900) kuadran B4 = zona D
+    feed(tr, [(0, 0.2, 0.5), (10_000, 0.2, 0.5), (20_000, 0.6, 0.2), (30_000, 0.6, 0.2),
+              (40_000, 0.9, 0.9)])
+    v = tr.snapshot_visits()
+    assert [(x["zone"], x["t_ms"]) for x in v] == [("Timer", 0), ("A", 10), ("D", 30)]
+    assert v[1]["dur_s"] == pytest.approx(0.02)
+
+
+def test_kunjungan_dipisah_per_level():
+    tr = make()
+    tr.set_level(1)
+    feed(tr, [(0, 0.6, 0.2), (10_000, 0.6, 0.2)])
+    tr.set_level(5)
+    feed(tr, [(20_000, 0.6, 0.2), (30_000, 0.6, 0.2)])
+    v = tr.snapshot_visits()
+    assert [(x["level"], x["zone"], x["t_ms"]) for x in v] == [(1, "A", 0), (5, "A", 0)]
+
+
+def test_level_0_tidak_mencatat_kunjungan():
+    tr = make()
+    feed(tr, [(0, 0.6, 0.2), (10_000, 0.6, 0.2)])
+    assert tr.snapshot_visits() == []
