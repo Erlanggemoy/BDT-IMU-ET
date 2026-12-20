@@ -3,7 +3,7 @@
 Block Design Test (BDT) digital untuk mengukur kemampuan visuospasial. Pemain menyusun empat balok
 fisik agar sama dengan pola di layar. Selama tes, aplikasi mencatat:
 
-- **waktu penyelesaian** per level, lewat kamera dan deteksi balok YOLO;
+- **waktu penyelesaian** per level, lewat kamera dan deteksi balok YOLO (di mode riset: lewat blok IMU);
 - **ke mana pemain melihat**, lewat eye tracker Tobii (area tatapan atau AOI);
 - **cara balok dimanipulasi** (jumlah flip dan rotasi), lewat blok IMU berbasis Arduino Nano 33 IoT.
 
@@ -172,26 +172,69 @@ pattern yang sama. Aktif bila `RESEARCH_MODE=true`.
    tiap blok sebagai acuan. Simpan ulang bila ada blok yang restart.
 3. **START** hanya aktif bila keempat blok cocok dengan acuan: sisi atas sama dan selisih arah di bawah
    `RESEARCH_ORIENT_TOL_DEG`. Panel menampilkan status tiap blok.
-4. **Soal 1 (1b, 30 dtk).** Selesai bila kamera mendeteksi susunan benar, atau timeout bila waktu habis.
-   Tidak ada skip (Enter mati).
+4. **Soal 1 (1b, 30 dtk).** Selesai bila **IMU** membaca sisi dan arah keempat blok sama dengan kunci jawaban,
+   atau timeout bila waktu habis. Kamera tidak ikut menentukan. Waktu selesai = timestamp gerakan terakhir,
+   yaitu saat blok sudah diam 0,3 dtk. IMU mengenali blok dari ID-nya, jadi **posisi blok A–D tidak boleh ditukar**.
+   Tidak ada skip (Enter mati). Timer menghitung mundur dari batas waktu soal sampai `00:00.00`.
 5. **Reset.** Gambar soal diganti gambar initial pattern dengan status tiap blok (✓ / ✗ alasan).
-   Timer berhenti dan tatapan tidak dihitung ke AOI. Gerakan blok tetap dicatat dengan fase `reset`.
+   Timer berhenti dan menampilkan batas waktu soal berikutnya. Tatapan tidak dihitung ke AOI. Gerakan blok tetap dicatat dengan fase `reset`.
    Soal berikutnya dimulai (setelah hitung mundur) bila semua blok cocok selama `RESEARCH_RESET_HOLD_S`.
    Bila ada blok yang tidak terbaca, operator menekan **Ctrl+R** untuk melanjutkan manual (dicatat).
 6. **Soal 2 (5b, 90 dtk)**, lalu layar akhir dengan ringkasan, **Ulangi**, atau **Peserta baru**.
+7. **Hasil per soal** dari layar akhir:
+   - **Hasil Eye Tracker →**: tiap soal berisi lama melihat Timer (AOI 1), Soal (AOI 2), dan balok
+     fisik, serta heatmap zona A–D (kuadran gambar soal, sama dengan posisi blok).
+   - **Hasil IMU →**: satu tab per soal. Isinya flip, rotasi, dan total derajat per blok A–D, pola awal
+     → pola akhir dibanding goal (kunci jawaban), serta runtutan tiap langkah beserta polanya. Rotasi
+     dihitung per 90° (180° = 2 kali), sama dengan kolom `s1_rots` di `sessions.csv`.
 
 **Data riset** disimpan terpisah dari mode biasa, di `data/research/` (tidak menulis `data/sessions.csv`,
 Excel, maupun SQL):
 
 | File | Isi |
 |---|---|
-| `sessions.csv` | Satu baris per sesi. Kolom sesi: peserta, skenario (`levels`, `time_limits`, `normal_pattern`, toleransi), jumlah soal selesai, blok IMU yang sempat offline, sisi diagonal belum dikalibrasi yang sempat dipakai (`diag_uncalibrated`, mis. `C:+Z`; kosong = aman), acuan initial pattern (JSON) dan berapa kali disimpan. Kolom per soal berawalan `s1_`, `s2_`: varian, status (`selesai`/`timeout`), waktu, durasi reset sebelumnya dan apakah manual, flip/rotasi, AOI1/AOI2/B1–B4, waktu melihat balok, serta selisih arah tiap blok terhadap acuan saat soal mulai (`start_ang_A`…`D`) |
+| `sessions.csv` | Satu baris per sesi. Kolom sesi: peserta, skenario (`levels`, `time_limits`, `normal_pattern`, toleransi), jumlah soal selesai, penentu selesai (`solved_by`: `imu`; sesi lama tanpa kolom ini ditentukan kamera), blok IMU yang sempat offline atau restart (`imu_dropped`), blok yang sensornya macet saat soal (`imu_stuck`), sisi diagonal belum dikalibrasi yang sempat dipakai (`diag_uncalibrated`, mis. `C:+Z`; kosong = aman), acuan initial pattern (JSON) dan berapa kali disimpan. Kolom per soal berawalan `s1_`, `s2_`: varian, status (`selesai`/`timeout`), waktu, durasi reset sebelumnya dan apakah manual, flip/rotasi, AOI1/AOI2/B1–B4, waktu melihat balok, serta selisih arah tiap blok terhadap acuan saat soal mulai (`start_ang_A`…`D`) |
 | `imu_events.csv` | Langkah tiap blok, termasuk fase `reset` (format sama dengan `data/imu_events.csv`) |
 | `imu_patterns.csv` | Pola A B C D sesudah tiap langkah |
-| `aoi_events.csv` | Urutan kunjungan tatapan per soal: zona (`Timer`, `A`–`D`), waktu mulai (`t_ms`), dan lama (`dur_ms`). Data mentah tanpa filter; fase reset tidak dicatat. Hanya ada bila eye tracker aktif |
+| `aoi_events.csv` | Urutan kunjungan tatapan per soal: zona (`Timer`, `A`–`D`), waktu mulai (`t_ms`, dari saat soal dimulai, sama dengan `t_ms` IMU), dan lama (`dur_ms`). Jeda antar kunjungan = di luar monitor. Data mentah tanpa filter; fase reset dan tatapan sesudah waktu selesai tidak dicatat. Hanya ada bila eye tracker aktif |
 
-Keempatnya terhubung lewat kolom `session_id`. Bila jumlah soal di `.env` diganti, baris baru ditulis ke
-`sessions_<n>soal.csv` agar kolom file lama tidak bergeser.
+Keempatnya terhubung lewat kolom `session_id`. Bila jumlah soal di `.env` atau susunan kolom berubah, baris baru
+ditulis ke file lain (`sessions_<n>soal.csv`, `sessions_<n>soal_2.csv`, ...) agar kolom file lama tidak bergeser.
+
+**Menjaga validitas hasil IMU:**
+
+- START dan reset terkunci bila sensor blok macet (Euler tepat 0, 0, 0; status `sensor macet`). Nyalakan ulang
+  blok itu, kalibrasi lagi sisi diagonalnya, lalu simpan ulang initial pattern.
+- Bila sensor macet, atau blok terputus/restart, saat tes berjalan, peringatan muncul di layar akhir dan di kolom
+  **Catatan Alat** laporan Excel. Timeout di sesi seperti itu belum tentu kegagalan peserta.
+- Tidak bisa diperiksa program: blok tertukar posisi, dan kalibrasi diagonal yang meleset 90° (soal tidak akan
+  pernah selesai). Beri label A–D, dan setelah kalibrasi coba susun goal 5b sekali sebelum peserta mulai.
+
+> `aoi_events.csv` yang direkam sebelum 16 Desember 2026 memakai detik 0 = tatapan pertama ke monitor, jadi
+> belum sinkron dengan IMU. Jangan dipakai untuk membandingkan waktu tatapan dan gerakan blok.
+
+**Laporan Excel** dibuat dari CSV di atas:
+
+```bash
+python tools/export_excel.py      # tulis data/research/Hasil Riset BDT.xlsx
+```
+
+| Sheet | Isi |
+|---|---|
+| `Overall` | Satu baris per peserta: waktu, status, lama melihat soal/timer/luar monitor, flip, rotasi |
+| `Raport Peserta n` | Per soal: lama melihat tiap bagian, flip dan rotasi per blok, runtutan pola (*Sequence*) |
+| `Timestamp Peserta n` | Per soal: urutan area yang dilihat dan blok yang dimanipulasi. Detik 0 = soal itu dimulai |
+
+- Peserta dengan nama, usia, dan gender yang sama memakai sesi **terbarunya**; CSV tetap menyimpan semua sesi.
+  Nama sama dengan usia atau gender berbeda dianggap peserta berbeda dan diberi peringatan.
+- **Mata Saat Itu** = area yang dilihat 0,3 detik sebelum timestamp blok, karena blok harus diam selama itu
+  sebelum gerakannya dicatat. **Gerakan Saat Mata di Luar Monitor** = persentase gerakan yang terjadi saat
+  peserta tidak melihat monitor (dasar asumsi "tidak melihat monitor = memanipulasi blok").
+- **Persentase Waktu di Luar Monitor** = waktu di luar monitor ÷ waktu penyelesaian, sebagai pembanding. Asumsi di
+  atas baru didukung bila persentase gerakan jelas lebih tinggi daripada persentase waktu. Kalau hampir sama, gerakan
+  terjadi kapan saja dan tidak terkait arah mata. Keduanya ada di `Raport` (per soal) dan `Overall` (gabungan soal).
+- File Excel dibuat ulang setiap kali, jadi jangan mengetik catatan di dalamnya. Tutup file itu di Excel
+  sebelum menjalankan skrip.
 
 ### Area tatapan (AOI)
 
@@ -252,6 +295,7 @@ bdt/
 │   ├── game_layout.py    Layout pra-game dan in-game; ukuran per mode di tabel LAYOUT
 │   ├── result_pages.py   Halaman hasil, hasil IMU, leaderboard
 │   ├── research_flow.py  Mode riset di jendela tes: status pra-tes, layar reset, akhir sesi
+│   ├── research_pages.py Mode riset: halaman hasil eye tracker dan IMU per soal
 │   ├── dialogs.py        Camera Settings dan Detection Check
 │   └── player_input.py   Form pemain
 ├── vision/
@@ -264,7 +308,8 @@ bdt/
 │   └── assets.py            Gambar label sisi balok
 ├── research/
 │   ├── session.py        Logika mode riset: urutan soal, batas waktu, reset, cek initial pattern
-│   └── orientation.py    Selisih orientasi blok dari Euler BNO055
+│   ├── orientation.py    Selisih orientasi blok dari Euler BNO055
+│   └── summary.py        Ringkasan hasil per soal (AOI, flip/rotasi per blok, runtutan pola)
 ├── graph/
 │   └── neo4j_export.py   CSV sequence riset → node/edge → Cypher (tools/export_neo4j.py)
 ├── sensors/
@@ -277,6 +322,7 @@ bdt/
     ├── results.py           sessions.csv dan leaderboard
     ├── sequence_log.py      Log urutan langkah IMU dan tatapan (imu_events, imu_patterns, aoi_events)
     ├── research_results.py  Hasil sesi mode riset (data/research/sessions.csv)
+    ├── research_excel.py    Laporan Excel mode riset (tools/export_excel.py)
     ├── export_xlsx.py       Ekspor Excel tiga sheet
     ├── sql_export.py        File SQL peserta
     └── db_sync.py           Koneksi PostgreSQL dan thread pengirim SQL
@@ -341,7 +387,7 @@ Model graph:
 | Node / edge | Isi |
 |---|---|
 | `(:Peserta)` | `session_id`, `nama`, `umur`, `gender`, `diag_uncalibrated` |
-| `(:Peserta)-[:MENGERJAKAN]->(:Soal)` | `level`, `variant`, `status`, `time_s`, `flips`, `rots`, `reset_before_s` |
+| `(:Peserta)-[:MENGERJAKAN]->(:Soal)` | `level`, `variant`, `pola_goal` (pola gambar soal, misalnya `5643`), `status`, `time_s`, `flips`, `rots`, `reset_before_s` |
 | `(:State)-[:TRANSISI]->(:State)` | Graph per blok. Node `A1`..`D6`; edge berisi `seq`, `t_ms`, `kind`, `rot_deg`, `self_loop`. Self-loop = edge ke node sendiri |
 | `(:Soal)-[:AWAL]->(:State)` | State tiap blok saat soal mulai |
 | `(:Soal)-[:BLOK]->(:Blok)` | Node `Block`, pusat graph per blok. Berisi `perpindahan` (jumlah flip/rotasi semua blok) |
@@ -386,6 +432,17 @@ sendiri tidak dipakai karena bisa menghilangkan edge.
 Isi password, klik **Hubungkan**, pilih peserta/soal dan jenis graph (per blok, pola papan,
 atau tatapan), lalu klik **Tampilkan**.
 Password tidak disimpan.
+
+- **Per blok:** node digambar sesuai State Labelling (1 putih, 2 merah, 3–6 segitiga merah) dan diletakkan seperti
+  gambar Initial Pattern: A B di atas, C D di bawah, `Block` di tengah, sisi luar (A6, B3, C5, D4) di samping state 1.
+  Letak node hanya tata gambar; panah adalah gerakan yang benar-benar terekam, dengan nomor urutnya.
+- **Pola papan:** tiap pola digambar sebagai papan 2×2 mini.
+- **Tatapan:** `A`–`D` digambar sebagai potongan gambar soal di kuadran itu, `Soal` sebagai gambar soal utuh, `Timer` dan
+  `Monitor` sebagai ikon. Yang digambar adalah apa yang dilihat di monitor, **bukan** state blok fisik, jadi gambarnya
+  tetap sama selama satu soal. Kalau `A`–`D` berwarna abu-abu, node `:Soal` belum punya `pola_goal`: jalankan lagi
+  `tools/export_neo4j.py --push`.
+- Tepi hijau = awal (atau zona pertama dilihat), emas = state akhir / goal (atau zona terakhir dilihat), oranye = pola
+  akhir yang belum goal.
 
 ---
 

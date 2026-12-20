@@ -5,6 +5,7 @@ from unittest import mock
 import pytest
 
 import bdt.ui.research_flow as rf
+from bdt.research.summary import goal_pattern
 from bdt.research.session import DONE, RESET, SOLVED, TASK, TIMEOUT, ResearchSession
 
 INITIAL = {
@@ -22,6 +23,7 @@ class FakeApp(rf.ResearchFlowMixin):
         self.clock = clock
         self.live = copy.deepcopy(INITIAL)
         self.imu = mock.Mock()
+        self.imu.solved_at.return_value = None          # pola belum sama dengan goal
         self.imu.live_blocks.side_effect = lambda: copy.deepcopy(self.live)
         self.imu.finish.return_value = {"block_keys": ["A", "B", "C", "D"], "events": [], "patterns": [],
                                         "levels": {1: {"flips": 2, "rots": 0, "deg": 0}},
@@ -94,6 +96,13 @@ def app():
         yield a
 
 
+def imu_solved(app, ago=0.0):
+    """IMU: pola goal tercapai `ago` detik yang lalu, lalu satu putaran timer."""
+    app.imu.solved_at.return_value = app.now[0] - ago
+    app._research_tick()
+    app.imu.solved_at.return_value = None
+
+
 def run_pending(app):
     """Jalankan satu putaran callback after() yang tertunda."""
     pending, app.scheduled = app.scheduled, []
@@ -106,12 +115,13 @@ def test_alur_penuh_selesai_reset_otomatis_timeout(app):
     app._research_begin_trial()                          # soal 1
     assert app.research.phase == TASK and app.loaded == ["1b"]
     assert app.current_question == 1 and app.task_flag[1] is True
-    app.imu.set_level.assert_called_with(1)
-    app.aoi.set_level.assert_called_with(1)
+    app.imu.set_level.assert_called_with(1, now=1000.0)  # detik 0 IMU dan tatapan sama
+    app.aoi.set_level.assert_called_with(1, 1000.0)
     assert app.timer_running and app._aoi_paused is False
 
     app.now[0] += 12.0
-    app._research_on_solved(1)                           # kamera: selesai
+    imu_solved(app)                                      # IMU: pola = goal
+    app.imu.solved_at.assert_called_with([int(c) for c in goal_pattern("1b")])
     assert app.recorded == [(1, 12.0)]
     assert app.research.phase == RESET and not app.timer_running
     assert app._aoi_paused is True
@@ -162,12 +172,12 @@ def test_ctrl_r_hanya_saat_reset_dan_mencatat_manual(app):
     assert len(app.countdowns) == 1
 
 
-def test_deteksi_kamera_saat_reset_diabaikan(app):
+def test_pola_goal_saat_reset_diabaikan(app):
     app._research_begin_trial()
     app.now[0] += 5.0
-    app._research_on_solved(1)
+    imu_solved(app)
     n = len(app.recorded)
-    app._research_on_solved(1)                           # pola lama masih cocok saat reset
+    imu_solved(app)                                      # pola lama masih cocok saat reset
     assert len(app.recorded) == n and app.research.phase == RESET
 
 
@@ -230,12 +240,12 @@ def test_polling_tidak_memanggil_configure_bila_tidak_berubah(app):
 def test_akhir_sesi_menyimpan_hasil_dan_log_urutan(app, tmp_path):
     app._research_begin_trial()
     app.now[0] += 10.0
-    app._research_on_solved(1)
+    imu_solved(app)
     app._research_manual_reset()
     app.live["A"]["euler"] = (21.1, -0.1, 91.0)          # A miring 20 derajat saat soal 2 mulai
     app.countdowns[0][1]()
     app.now[0] += 20.0
-    app._research_on_solved(5)
+    imu_solved(app)
     assert app.ended                                     # FakeApp.end_test dipanggil
     app.aoi.snapshot_levels.return_value = {1: {"AOI1": 1.0, "AOI2": 5.0}, 5: {"AOI1": 2.0, "AOI2": 9.0}}
     real_append, calls = rf.append_research_row, []
@@ -271,3 +281,46 @@ def test_gambar_layar_reset_semua_status(app):
     assert "✓" in texts and "✗ arah hadap salah" in texts and "✗ tidak online" in texts
     fills = [c.kwargs.get("fill") for c in app._reset_canvas.create_rectangle.call_args_list]
     assert fills.count(rf.RED_SIDE) == 4                 # satu strip merah per blok
+
+
+def test_timer_hitung_mundur_dari_batas_waktu_soal(app):
+    first, second = app.research.trials
+    assert rf.ResearchFlowMixin._research_timer_value(app, 0.0) == first.limit_s     # sebelum soal 1
+    app._research_begin_trial()
+    assert app._research_timer_value(2.5) == first.limit_s - 2.5
+    assert app._research_timer_value(first.limit_s + 3) == 0.0                     # tidak minus
+    app.now[0] += 5.0
+    imu_solved(app)                                                                # fase reset
+    assert app._research_timer_value(0.0) == second.limit_s                        # soal berikutnya
+
+
+def test_format_timer():
+    from bdt.ui.game_layout import format_timer
+    assert format_timer(90.0) == "01:30.00" and format_timer(29.99) == "00:29.99"
+    assert format_timer(-1) == "00:00.00" and format_timer(61.5) == "01:01.50"
+
+
+def test_waktu_selesai_dari_gerakan_terakhir_imu(app):
+    app._research_begin_trial()
+    app.now[0] += 12.05
+    imu_solved(app, ago=0.05)                            # timer memeriksa tiap 50 ms
+    assert app.recorded == [(1, 12.0)]
+    app.aoi.end_level.assert_called_once_with(1, pytest.approx(1012.0))  # tatapan dipotong di waktu yang sama
+
+
+def test_goal_setelah_batas_waktu_tetap_timeout(app):
+    app._research_begin_trial()
+    app.now[0] += 30.04
+    imu_solved(app, ago=0.01)                            # tercapai di detik 30,03
+    assert app.research.trials[0].status == TIMEOUT and app.recorded == [(1, 30.0)]
+    app.aoi.end_level.assert_called_once_with(1, 1030.0)
+
+
+def test_sensor_macet_mengunci_start_dan_simpan_acuan(app):
+    app.game_started = False
+    app.live["C"]["euler"] = (0.0, 0.0, 0.0)
+    text, ok = app._research_status_text()
+    assert not ok and "C: ✗ sensor macet" in text
+    app.research.reference = None
+    app._research_save_reference()
+    assert app.research.reference is None

@@ -20,8 +20,9 @@ from bdt.data.export_xlsx import export_xlsx
 from bdt.data.sql_export import write_participant_sql
 from bdt.ui.result_pages import ResultPagesMixin
 from bdt.vision.camera_pipeline import CameraPipelineMixin, mp_hands
-from bdt.ui.game_layout import GameLayoutMixin, add_block_grid
+from bdt.ui.game_layout import GameLayoutMixin, add_block_grid, format_timer
 from bdt.ui.research_flow import ResearchFlowMixin
+from bdt.ui.research_pages import ResearchPagesMixin
 from bdt.data.results import append_session, make_session_row
 from bdt.data.sequence_log import write_sequence
 
@@ -94,7 +95,7 @@ from bdt.ui.dialogs import CameraSettingsDialog, DetectionCheckDialog, OK_COLOR,
 #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> Rotation Counter
 
 
-class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
+class TimeIn(ResearchFlowMixin, ResearchPagesMixin, GameLayoutMixin, CameraPipelineMixin, ResultPagesMixin, customtkinter.CTk):
 
     def report_callback_exception(self, exc, val, tb):
         """Capture tkinter callback exceptions with full traceback."""
@@ -409,9 +410,10 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
 
     def _start_level(self, level):
         self.current_question = level
-        self.aoi.set_level(level)
+        now = time.time()                   # detik 0 yang sama untuk log tatapan dan IMU
+        self.aoi.set_level(level, now)
         if self.imu:
-            self.imu.set_level(level)
+            self.imu.set_level(level, now=now)
         variant = self.get_random_variant(level)
         self.current_variant = variant
         self.level_variants[level] = variant
@@ -424,8 +426,7 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
 
     def _on_level_solved(self, level):
         if self.research is not None:
-            self._research_on_solved(level)
-            return
+            return          # mode riset: selesai ditentukan IMU (_research_tick), bukan kamera
         if not self.task_flag[level]:
             return
         seconds = round(time.time() - self.start_task, 2)   # timer_return selalu 0
@@ -546,6 +547,7 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
 
     def _on_gaze_update(self, gaze):
         self._latest_gaze = gaze
+        self.aoi.sync_clock(gaze["timestamp"], time.time())
         if not self.game_started or self._aoi_paused:     # _aoi_paused: fase reset mode riset
             return
         self.aoi.on_gaze(gaze["timestamp"], gaze["x"], gaze["y"])
@@ -586,6 +588,8 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
         # Hide the start button
         self.button_0.grid_remove()
         self.build_game_layout()
+        if self.research is not None:
+            self.reset_timer()          # timer menampilkan batas waktu soal pertama selama hitung mundur
         # Camera settings hanya untuk sebelum tes: sembunyikan tombol dan simpan/tutup dialog
         self.side_panel.place_forget()
         if self.check_dialog is not None:
@@ -600,15 +604,16 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
 
     def _begin_test(self):
         """Dipanggil setelah hitung mundur selesai: tes benar-benar dimulai."""
-        self.aoi.reset()        
-        self.aoi.set_level(self.current_question)
+        self.aoi.reset()
+        now = time.time()                   # detik 0 yang sama untuk log tatapan dan IMU
+        self.aoi.set_level(self.current_question, now)
         r = self.get_aoi_rects()
         print(f">>> [AOI] layar {self._screen_w}x{self._screen_h}, gambar soal {self._widget_rect(self.image_label)}")
         print(">>> [AOI] " + " | ".join(f"{k} {x2 - x1}x{y2 - y1}" for k, (x1, y1, x2, y2) in r.items()))
         if self.imu:
             self.imu.reset_counts()
             if self.research is None:       # mode riset: level IMU diset di _research_begin_trial
-                self.imu.set_level(self.current_question)
+                self.imu.set_level(self.current_question, now=now)
         self.game_started = True
         print("START")
         self.et.start()
@@ -665,12 +670,11 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
     def update_timer(self):
         if self.timer_running:
             elapsed = time.time() - self.start_time
-            minutes = int(elapsed // 60)
-            seconds = int(elapsed % 60)
-            milliseconds = int((elapsed % 1) * 100)
-            self.timer_label.configure(text=f"{minutes:02d}:{seconds:02d}.{milliseconds:02d}")
+            if self.research is not None:       # mode riset: hitung mundur dari batas waktu soal
+                elapsed = self._research_timer_value(elapsed)
+            self.timer_label.configure(text=format_timer(elapsed))
             if self.research is not None:
-                self._research_tick()           # batas waktu soal (bisa menghentikan timer)
+                self._research_tick()           # cek IMU selesai / batas waktu (bisa menghentikan timer)
             self.after(50, self.update_timer)  # Reduced from 10ms to 50ms
 
     def start_timer(self):
@@ -683,7 +687,8 @@ class TimeIn(ResearchFlowMixin, GameLayoutMixin, CameraPipelineMixin, ResultPage
         self.timer_running = False
 
     def reset_timer(self):
-        self.timer_label.configure(text="00:00.00")
+        start = self._research_timer_value(0.0) if self.research is not None else 0.0
+        self.timer_label.configure(text=format_timer(start))
         self.timer_running = False
 
     def load_level_image(self, variant):

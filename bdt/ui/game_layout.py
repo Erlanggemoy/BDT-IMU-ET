@@ -47,6 +47,12 @@ LAYOUT = _LAYOUTS[DISPLAY_HALF]
 INITIAL_IMAGE = os.path.join(BASE_DIR, 'FILES', 'TEST_1000x1000', '0Bx.jpg')
 
 
+def format_timer(seconds):
+    """Detik -> 'MM:SS.cc' untuk label timer (dibulatkan ke bawah per 1/100 detik, minimal nol)."""
+    cs = int(max(seconds, 0.0) * 100 + 1e-6)       # 1e-6: 29.99 * 100 = 2998.999...
+    minutes, rest = divmod(cs, 6000)
+    return f"{minutes:02d}:{rest // 100:02d}.{rest % 100:02d}"
+
 class TextFrame(customtkinter.CTkFrame):
     """Frame dengan judul abu-abu di atas."""
 

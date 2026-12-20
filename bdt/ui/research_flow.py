@@ -7,6 +7,7 @@ Atribut/metode TimeIn yang dipakai: imu, aoi, et, side_panel, button_0, image_la
 frame_width, timer_label, current_level_button, level_variants, start_task, run_start_countdown,
 show_current_level_button, load_level_image, reset_timer, start_timer, stop_timer, _record_level,
 retry_test, change_player, content_container, top_container, nick_name, gender_code, age_range_code.
+Halaman hasil per soal (eye tracker, IMU) ada di bdt.ui.research_pages.
 """
 import datetime
 import time
@@ -14,12 +15,13 @@ import time
 import customtkinter
 
 from bdt.audio import play_audio
-from bdt.config import (COUNTDOWN_SECONDS, IMU_BLOCK_NAMES, IMU_EXPECTED_BLOCKS, NORMAL_PATTERN,
-                        RESEARCH_LEVELS, RESEARCH_MODE, RESEARCH_ORIENT_TOL_DEG,
+from bdt.config import (COUNTDOWN_SECONDS, IMU_BLOCK_NAMES, IMU_EXPECTED_BLOCKS, LEVEL_ANSWERS,
+                        NORMAL_PATTERN, RESEARCH_LEVELS, RESEARCH_MODE, RESEARCH_ORIENT_TOL_DEG,
                         RESEARCH_RESET_HOLD_S, RESEARCH_TIME_LIMITS)
 from bdt.data.research_results import RESEARCH_DIR, append_research_row, make_research_row
 from bdt.data.sequence_log import write_aoi_sequence, write_sequence
-from bdt.research.session import DONE, OK, RESET, STATUS_TEXT, ResearchSession
+from bdt.research.summary import device_problems
+from bdt.research.session import DONE, OK, RESET, STATUS_TEXT, TASK, ResearchSession
 
 OK_COLOR = "#2e9d4f"
 BAD_COLOR = "#d64545"
@@ -53,7 +55,9 @@ class ResearchFlowMixin:
                                         reset_hold_s=RESEARCH_RESET_HOLD_S,
                                         orient_tol_deg=RESEARCH_ORIENT_TOL_DEG, block_keys=keys)
         plan = ", ".join(f"{t.variant} ({t.limit_s:g} dtk)" for t in self.research.trials)
-        print(f">>> MODE RISET: {plan}")
+        print(f">>> MODE RISET: {plan} (selesai ditentukan IMU)")
+        if len(keys) != 4:
+            print(f">>> [Riset] PERINGATAN: IMU_EXPECTED_BLOCKS={len(keys)}, harus 4. Soal tidak akan bisa selesai.")
         self._build_research_panel(plan)
         self.button_0.configure(state="disabled")
         self.bind("<Control-r>", self._research_manual_reset)
@@ -140,6 +144,13 @@ class ResearchFlowMixin:
         return "\n".join(lines), ok
 
     # ------------------------------------------------------------ soal
+    def _research_timer_value(self, elapsed):
+        """Mode riset: timer menghitung mundur dari batas waktu soal aktif (atau soal berikutnya
+        saat reset / sebelum soal pertama). Tidak pernah di bawah nol."""
+        r = self.research
+        t = r.trial if r.phase == TASK else r.next_trial
+        return max(0.0, t.limit_s - elapsed) if t is not None else 0.0
+
     def _research_begin_trial(self):
         """Mulai soal berikutnya (dipanggil setelah hitung mundur)."""
         now = time.time()
@@ -153,9 +164,9 @@ class ResearchFlowMixin:
         self.current_variant = trial.variant
         self.level_variants[level] = trial.variant
         self._aoi_paused = False
-        self.aoi.set_level(level)
+        self.aoi.set_level(level, now)              # detik 0 yang sama untuk log tatapan dan IMU
         if self.imu:
-            self.imu.set_level(level)               # fase "soal"
+            self.imu.set_level(level, now=now)      # fase "soal"
         self.load_level_image(trial.variant)
         self.current_level_button.configure(
             text=f"Soal {trial.index + 1} dari {len(self.research.trials)}")
@@ -164,20 +175,23 @@ class ResearchFlowMixin:
         self.start_timer()
         print(f">>> [Riset] Soal {trial.index + 1}: {trial.variant}, batas {trial.limit_s:g} dtk")
 
-    def _research_on_solved(self, level):
-        """Kamera: susunan balok cocok dengan kunci jawaban."""
-        trial = self.research.solve(time.time())
-        if trial is not None:
-            self._research_after_trial(trial)
-
     def _research_tick(self):
-        """Dipanggil dari update_timer: cek batas waktu soal aktif."""
-        trial = self.research.tick(time.time())
+        """Dipanggil dari update_timer: cek jawaban lewat IMU, lalu batas waktu soal aktif."""
+        r = self.research
+        if r.phase != TASK:
+            return
+        active = r.trial
+        t = self.imu.solved_at(LEVEL_ANSWERS[active.variant]) if self.imu else None
+        if t is not None and t - active.t_start <= active.limit_s:
+            trial = r.solve(t)              # waktu selesai = gerakan terakhir di log IMU
+        else:
+            trial = r.tick(time.time())
         if trial is not None:
             self._research_after_trial(trial)
 
     def _research_after_trial(self, trial):
         self.stop_timer()
+        self.aoi.end_level(trial.level, min(trial.t_end, trial.t_start + trial.limit_s))
         self._record_level(trial.level, trial.time_s)
         print(f">>> [Riset] Soal {trial.index + 1} ({trial.variant}): {trial.status}, {trial.time_s} dtk")
         if self.research.phase == DONE:
@@ -318,7 +332,7 @@ class ResearchFlowMixin:
         if uncal:
             print(f">>> [Riset] PERINGATAN: sisi diagonal belum dikalibrasi dipakai: {', '.join(uncal)}")
         self._research_data = {"session_id": session_id, "results": results, "imu": imu_data,
-                               "uncalibrated": uncal,
+                               "uncalibrated": uncal, "device_problems": device_problems(imu_data),
                                "aoi_levels": aoi_levels, "reference": self.research.reference_log}
         self.after(1500, lambda: self._show_research_end(session_id, results))
 
@@ -345,6 +359,19 @@ class ResearchFlowMixin:
                           + ", ".join(uncal) + "\nSesi ini ditandai di kolom diag_uncalibrated. "
                           "Kalibrasi kedua sisi diagonal tiap blok sebelum sesi berikutnya."),
                 text_color=BAD_COLOR, justify="left", font=("Helvetica", 16, "bold")).pack(pady=(0, 10))
+        problems = (getattr(self, "_research_data", None) or {}).get("device_problems") or []
+        if problems:
+            customtkinter.CTkLabel(
+                pf, text="PERINGATAN: " + "; ".join(problems) + ".\nHasil soal bisa tidak sah, misalnya timeout "
+                         "walaupun jawaban benar. Periksa blok lalu pertimbangkan mengulang sesi.",
+                text_color=BAD_COLOR, justify="left", font=("Helvetica", 16, "bold")).pack(pady=(0, 10))
+        self._research_pages = None                 # halaman hasil dibuat ulang untuk sesi ini
+        pages = customtkinter.CTkFrame(pf, fg_color="transparent")
+        pages.pack(pady=(20, 0))
+        customtkinter.CTkButton(pages, text="Hasil Eye Tracker →", font=("Helvetica", 20), width=240,
+                                command=lambda: self._open_research_page("eye")).pack(side="left", padx=10)
+        customtkinter.CTkButton(pages, text="Hasil IMU →", font=("Helvetica", 20), width=240,
+                                command=lambda: self._open_research_page("imu")).pack(side="left", padx=10)
         row = customtkinter.CTkFrame(pf, fg_color="transparent")
         row.pack(pady=30)
         customtkinter.CTkButton(row, text="Ulangi (peserta sama)", font=("Helvetica", 20),

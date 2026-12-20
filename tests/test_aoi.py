@@ -219,7 +219,7 @@ def test_snapshot_levels_adalah_salinan():
 
 def test_kunjungan_zona_berurutan():
     tr = make()
-    tr.set_level(1)
+    tr.set_level(1, now=0)
     # (200,500) AOI1 -> (600,200) kuadran B1 = zona A -> (900,900) kuadran B4 = zona D
     feed(tr, [(0, 0.2, 0.5), (10_000, 0.2, 0.5), (20_000, 0.6, 0.2), (30_000, 0.6, 0.2),
               (40_000, 0.9, 0.9)])
@@ -230,9 +230,9 @@ def test_kunjungan_zona_berurutan():
 
 def test_kunjungan_dipisah_per_level():
     tr = make()
-    tr.set_level(1)
+    tr.set_level(1, now=0)
     feed(tr, [(0, 0.6, 0.2), (10_000, 0.6, 0.2)])
-    tr.set_level(5)
+    tr.set_level(5, now=0.01)
     feed(tr, [(20_000, 0.6, 0.2), (30_000, 0.6, 0.2)])
     v = tr.snapshot_visits()
     assert [(x["level"], x["zone"], x["t_ms"]) for x in v] == [(1, "A", 0), (5, "A", 0)]
@@ -242,3 +242,63 @@ def test_level_0_tidak_mencatat_kunjungan():
     tr = make()
     feed(tr, [(0, 0.6, 0.2), (10_000, 0.6, 0.2)])
     assert tr.snapshot_visits() == []
+
+
+def test_detik_0_adalah_mulai_soal_bukan_tatapan_pertama():
+    tr = make()
+    tr.set_level(1, now=100.0)
+    # jam eye tracker berbeda dari jam PC: ts 5.000.000 us = jam PC 100,0
+    for ts, x, late in ((5_000_000, 1.5, 0.004), (5_400_000, 1.5, 0.0), (5_800_000, 1.5, 0.03),
+                        (6_000_000, 0.6, 0.01), (6_030_000, 0.6, 0.0)):
+        tr.sync_clock(ts, 95.0 + ts / 1e6 + late)       # late = callback datang terlambat
+        tr.on_gaze(ts, x, 0.2)
+    v = tr.snapshot_visits()
+    assert [(x["zone"], x["t_ms"]) for x in v] == [("A", 800)]    # bukan 0
+
+
+def test_kembali_ke_zona_sama_setelah_keluar_layar_jadi_kunjungan_baru():
+    tr = make()
+    tr.set_level(1, now=0)
+    feed(tr, [(0, 0.6, 0.2), (100_000, 0.6, 0.2), (200_000, 1.5, 0.2), (300_000, 1.5, 0.2),
+              (400_000, 0.6, 0.2),                      # kembali ke A
+              (2_000_000, 0.6, 0.2), (2_100_000, 0.6, 0.2)])      # tatapan hilang 1,6 dtk
+    v = tr.snapshot_visits()
+    assert [(x["zone"], x["t_ms"], round(x["dur_s"], 2)) for x in v] == [
+        ("A", 0, 0.1), ("A", 300, 0.1), ("A", 2000, 0.1)]
+    assert sum(x["dur_s"] for x in v) == pytest.approx(tr.snapshot_levels()[1]["B1"])
+
+
+def test_tatapan_setelah_soal_selesai_dipotong():
+    tr = make()
+    tr.set_level(1, now=0)
+    # A 0-200 ms, Timer 200-400 ms, D 400-500 ms
+    feed(tr, [(0, 0.6, 0.2), (200_000, 0.6, 0.2), (400_000, 0.2, 0.5), (500_000, 0.9, 0.9)])
+    tr.end_level(1, 0.35)
+    v = tr.snapshot_visits()
+    assert [(x["zone"], round(x["dur_s"], 3)) for x in v] == [("A", 0.2), ("Timer", 0.15)]   # D hilang
+    lv = tr.snapshot_levels()[1]
+    assert lv["AOI1"] == pytest.approx(0.15) and lv["AOI2"] == pytest.approx(0.2) == lv["B1"]
+    assert lv["B4"] == pytest.approx(0)
+    assert tr.snapshot_levels()[1] == lv                # dipanggil ulang: tidak terpotong dua kali
+
+
+def test_level_tanpa_end_level_tidak_dipotong():
+    tr = make()
+    tr.set_level(1, now=0)
+    feed(tr, [(0, 0.6, 0.2), (200_000, 0.6, 0.2)])
+    tr.end_level(1, 0.1)
+    tr.set_level(2, now=0.2)                            # level lain tidak terpengaruh
+    feed(tr, [(400_000, 0.6, 0.2)])
+    assert tr.snapshot_levels()[2]["B1"] == pytest.approx(0.2)
+    assert [round(x["dur_s"], 3) for x in tr.snapshot_visits()] == [0.1, 0.2]
+
+
+def test_jam_yang_baru_stabil_kemudian_tidak_membuat_kunjungan_bertumpuk():
+    tr = make()
+    tr.set_level(1, now=0)
+    # callback pertama terlambat 50 ms, sesudahnya tepat waktu
+    for ts, x, late in ((100_000, 0.6, 0.05), (200_000, 0.6, 0.05), (300_000, 0.2, 0.0), (400_000, 0.2, 0.0)):
+        tr.sync_clock(ts, ts / 1e6 + late)
+        tr.on_gaze(ts, x, 0.2)
+    assert [(x["zone"], x["t_ms"], round(x["dur_s"], 3)) for x in tr.snapshot_visits()] == [
+        ("A", 100, 0.1), ("Timer", 200, 0.2)]

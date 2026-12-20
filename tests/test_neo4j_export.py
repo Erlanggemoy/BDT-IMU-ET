@@ -1,5 +1,6 @@
 import csv
 
+from bdt.graph import neo4j_export
 from bdt.graph.neo4j_export import CONSTRAINTS, build_graph, clean_visits, literal, load_dir, statements, to_cypher_text
 
 SID = "20261204-091418"
@@ -56,6 +57,16 @@ def test_peserta_dan_soal():
     s5 = g["soal"][1]
     assert (s5["variant"], s5["urutan"], s5["status"], s5["time_s"], s5["flips"]) == ("5b", 2, "selesai", 10.7, 4)
     assert s5["reset_before_s"] == 6.53 and s5["reset_manual"] == 0
+
+
+def test_pola_goal_di_node_soal(monkeypatch):
+    monkeypatch.setattr(neo4j_export, "LEVEL_ANSWERS", {"1b": [1, 2, 2, 1], "5b": [5, 6, 4, 3]})
+    monkeypatch.setattr(neo4j_export, "NORMAL_PATTERN", True)
+    assert {s["variant"]: s["pola_goal"] for s in graph()["soal"]} == {"1b": "1221", "5b": "5643"}
+    assert neo4j_export._goal("9z", 1) == ""
+    # sesi direkam dengan gambar soal yang lain: jangan menebak
+    monkeypatch.setattr(neo4j_export, "NORMAL_PATTERN", False)
+    assert {s["pola_goal"] for s in graph()["soal"]} == {""}
 
 
 def test_graph_per_blok_level_5b():

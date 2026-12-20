@@ -10,6 +10,9 @@ Skenario (default dari .env, lihat parse_levels / parse_time_limits):
   soal 2    : varian kedua (mis. 5b), batas waktu 90 dtk -> selesai / timeout
   selesai
 
+Soal dinyatakan selesai oleh IMU: keempat blok terbaca sama dengan kunci jawaban (lihat
+ImuTracker.solved_at). Peserta tidak boleh menukar posisi blok, karena IMU mengenali blok dari ID.
+
 Skip tidak ada di mode riset. Hitung mundur sebelum tiap soal diurus GUI; modul ini hanya
 menentukan kapan soal boleh dimulai.
 
@@ -100,9 +103,16 @@ STATUS_TEXT = {
     "not_white": "belum putih",
     "wrong_face": "sisi putih tertukar",
     "no_euler": "orientasi belum terbaca",
+    "stuck": "sensor macet",
     "wrong_dir": "arah hadap salah",
     "no_ref": "belum ada acuan",
 }
+
+
+def sensor_stuck(euler):
+    """Euler tepat 0,0,0 = BNO055 tidak memberi data (nyalakan ulang blok). Tidak mungkin terjadi pada
+    initial pattern: dengan sisi putih di atas, roll atau pitch selalu sekitar 90 derajat."""
+    return euler is not None and not any(euler)
 
 
 def reference_problems(block_keys, live):
@@ -118,6 +128,8 @@ def reference_problems(block_keys, live):
             reasons.append(f"{k}: sisi atas belum putih")
         elif b.get("euler") is None:
             reasons.append(f"{k}: orientasi (Euler) belum terbaca")
+        elif sensor_stuck(b["euler"]):
+            reasons.append(f"{k}: sensor macet, nyalakan ulang blok")
     return reasons
 
 
@@ -142,6 +154,8 @@ def check_block(ref, cur, tol_deg=DEFAULT_ORIENT_TOL_DEG):
         return "wrong_face", None
     if cur.get("euler") is None:
         return "no_euler", None
+    if sensor_stuck(cur["euler"]):
+        return "stuck", None
     ang = angle_between(ref["euler"], cur["euler"])
     return (OK if ang < tol_deg else "wrong_dir"), round(ang, 1)
 
@@ -277,7 +291,7 @@ class ResearchSession:
         return tr
 
     def solve(self, now):
-        """Kamera menyatakan soal selesai. Diabaikan di luar fase soal. Mengembalikan Trial atau None."""
+        """Soal selesai pada waktu now (dari IMU). Diabaikan di luar fase soal. Mengembalikan Trial atau None."""
         if self.phase != TASK:
             return None
         return self._finish_trial(now, SOLVED)

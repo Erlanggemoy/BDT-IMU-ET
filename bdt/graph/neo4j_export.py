@@ -5,7 +5,7 @@ Satu graph per peserta per soal (level); fase reset hanya ikut bila include_rese
 
 Model:
   (:Peserta {session_id, nama, umur, gender, timestamp, normal_pattern})
-    -[:MENGERJAKAN {urutan}]-> (:Soal {key, session_id, level, variant, fase, status, time_s, ...})
+    -[:MENGERJAKAN {urutan}]-> (:Soal {key, session_id, level, variant, pola_goal, fase, status, ...})
 
   Graph per blok   : (:State {key, block, state, node:"A1"}) -[:TRANSISI {seq, t_ms, kind, ...}]-> (:State)
                      (:Soal)-[:AWAL]->(:State)   state tiap blok saat soal mulai
@@ -28,6 +28,8 @@ import csv
 import glob
 import json
 import os
+
+from bdt.config import LEVEL_ANSWERS, NORMAL_PATTERN
 
 BLOCKS = ("A", "B", "C", "D")
 PHASE_TASK = "soal"
@@ -111,6 +113,17 @@ def _session_trials(row):
     return out
 
 
+def _goal(variant, normal_pattern):
+    """Pola gambar soal dari kunci jawaban, mis. '5b' -> '5643'.
+
+    Kosong bila varian tidak dikenal, atau sesi direkam dengan NORMAL_PATTERN yang berbeda dari
+    config sekarang (gambar soal dan kuncinya lain).
+    """
+    if normal_pattern is not None and bool(normal_pattern) != bool(NORMAL_PATTERN):
+        return ""
+    return "".join(str(s) for s in LEVEL_ANSWERS.get(variant, ()))
+
+
 def build_graph(sessions, events, patterns, include_reset=False, only_sessions=None, aoi=None, min_visit_ms=MIN_VISIT_MS):
     """Kembalikan dict daftar baris untuk tiap jenis node/edge (siap untuk UNWIND)."""
     phases = {PHASE_TASK, PHASE_RESET} if include_reset else {PHASE_TASK}
@@ -163,8 +176,10 @@ def build_graph(sessions, events, patterns, include_reset=False, only_sessions=N
     for (sid, lvl, phase), t in sorted(trials.items()):
         key = _trial_key(sid, lvl, phase)
         info = info_by_sid.get(sid, {}).get(lvl, {}) if phase == PHASE_TASK else {}
+        variant = info.get("variant") or t["variant"]
         g["soal"].append({"key": key, "session_id": sid, "level": lvl, "fase": phase,
-                          "variant": info.get("variant") or t["variant"],
+                          "variant": variant,
+                          "pola_goal": _goal(variant, _num(sess.get(sid, {}).get("normal_pattern"))),
                           "urutan": info.get("urutan"), "status": info.get("status", ""),
                           **{k: info.get(k) for k in ("limit_s", "time_s", "reset_before_s",
                                                       "reset_manual", "flips", "rots", "rot_deg")}})

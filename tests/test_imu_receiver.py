@@ -451,3 +451,67 @@ def test_tanpa_state_nol_daftar_kalibrasi_kosong():
     t.set_level(1, now=100.0)
     a.send(4, 6)
     assert t.sequence()["uncalibrated"] == []
+
+
+# ---------------------------------------------------------------- selesai ditentukan IMU (mode riset)
+def test_solved_at_sama_dengan_waktu_event_terakhir():
+    t = ImuTracker(offline_s=60)
+    a, b, c, d = board(t)
+    t.set_level(1, now=101.0)
+    goal = [1, 2, 2, 1]
+    for f, now in ((b, 102.0), (c, 103.5)):
+        assert t.solved_at(goal, now) is None
+        f.now = now
+        f.send(1, 2, dt=0)
+    assert t.solved_at(goal, 103.54) == 103.5
+    e = t.sequence()["events"][-1]
+    assert e["t"] == 103.5 and e["t_ms"] == 2500
+    c.now = 104.0
+    c.send(1, 2, dt=0)                                  # paket tanpa perubahan tidak menggeser waktu
+    assert t.solved_at(goal, 104.0) == 103.5
+
+
+def test_solved_at_hanya_fase_soal_dan_semua_blok_online():
+    t = ImuTracker()
+    board(t)
+    white = [1, 1, 1, 1]
+    assert t.solved_at(white, 101.0) is None            # tes belum berjalan
+    t.set_level(5, phase="reset", now=101.0)
+    assert t.solved_at(white, 101.0) is None
+    t.set_level(5, now=101.0)
+    assert t.solved_at(white, 101.0) == 101.0           # tidak lebih awal dari mulai soal
+    assert t.solved_at(white, 101.0 + t.offline_s) is None
+    t2 = ImuTracker()
+    Feeder(t2, 1, "10.0.0.1").send(3, 1)
+    t2.set_level(1, now=100.0)
+    assert t2.solved_at(white, 100.2) is None           # blok lain belum terlihat
+
+
+def test_sensor_macet_saat_soal_ditandai():
+    t = ImuTracker()
+    board(t)
+
+    def euler(n, now, *e):
+        t.feed(dict(kbs4(n), euler=e), "10.0.0.3", now)     # blok C
+
+    t.set_level(1, now=101.0)
+    euler(1, 101.0, 0.0, 0.0, 0.0)
+    euler(2, 101.5, 0.1, 88.0, 1.0)                     # hanya sesaat: bukan macet
+    euler(3, 102.0, 0.0, 0.0, 0.0)
+    euler(4, 102.9, 0.0, 0.0, 0.0)
+    assert t.summary()["stuck"] == []
+    euler(5, 103.1, 0.0, 0.0, 0.0)
+    assert t.summary()["stuck"] == ["C"]
+    t.reset_counts()
+    assert t.summary()["stuck"] == []
+
+
+def test_blok_restart_saat_tes_masuk_dropped():
+    t = ImuTracker()
+    a, *_ = board(t)
+    a.now, a.n = 150.0, 10
+    a.send(3, 1)
+    t.set_level(1, now=151.0)
+    a.now, a.n = 155.0, 0                               # counter kembali ke awal
+    a.send(3, 1)
+    assert t.summary()["dropped"] == ["A"]

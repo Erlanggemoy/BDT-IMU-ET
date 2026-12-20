@@ -20,7 +20,7 @@ SESSIONS_FILE = "sessions.csv"
 
 SESSION_FIELDS = ["session_id", "timestamp", "name", "age", "gender", "normal_pattern", "levels",
                   "time_limits", "reset_hold_s", "orient_tol_deg", "n_trials", "n_solved",
-                  "total_time", "imu_dropped", "diag_uncalibrated", "reference_saves", "reference"]
+                  "total_time", "solved_by", "imu_dropped", "imu_stuck", "diag_uncalibrated", "reference_saves", "reference"]
 TRIAL_KEYS = ["level", "variant", "limit_s", "status", "time_s", "reset_before_s", "reset_manual",
               "flips", "rots", "rot_deg", "aoi1", "aoi2", "b1", "b2", "b3", "b4", "block_time"]
 
@@ -64,7 +64,9 @@ def make_research_row(*, session_id, name, age, gender, normal_pattern, results,
         "reset_hold_s": settings["reset_hold_s"], "orient_tol_deg": settings["orient_tol_deg"],
         "n_trials": len(results), "n_solved": sum(r["status"] == "selesai" for r in results),
         "total_time": _r(sum(r["time_s"] for r in played)) if played else "",
+        "solved_by": "imu",         # penentu selesai; sesi lama tanpa kolom ini ditentukan kamera
         "imu_dropped": ";".join(imu.get("dropped", [])) if imu else "",
+        "imu_stuck": ";".join(imu.get("stuck", [])) if imu else "",
         # sisi diagonal yang belum dikalibrasi tapi sempat dipakai (state 0): sesi perlu dicek
         "diag_uncalibrated": ";".join(imu.get("uncalibrated", [])) if imu else "",
         "reference_saves": len(reference_log),
@@ -96,17 +98,24 @@ def make_research_row(*, session_id, name, age, gender, normal_pattern, results,
     return row
 
 
+def _header(path):
+    """Baris judul CSV; None bila file belum ada atau kosong."""
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return None
+    with open(path, newline="", encoding="utf-8") as f:
+        return next(csv.reader(f), [])
+
+
 def append_research_row(row, n_trials, block_keys=("A", "B", "C", "D"), out_dir=RESEARCH_DIR):
-    """Tambahkan baris ke out_dir/sessions.csv. Bila header file lama berbeda (jumlah soal diganti),
-    baris ditulis ke file baru sessions_<n>soal.csv agar kolom tidak tergeser. Mengembalikan path."""
+    """Tambahkan baris ke out_dir/sessions.csv. Bila header file lama berbeda (jumlah soal atau kolom
+    berubah), dipakai file lain yang cocok: sessions_<n>soal.csv, sessions_<n>soal_2.csv, dan
+    seterusnya, agar kolom tidak tergeser. Mengembalikan path."""
     names = fields(n_trials, block_keys)
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, SESSIONS_FILE)
-    if os.path.exists(path) and os.path.getsize(path) > 0:
-        with open(path, newline="", encoding="utf-8") as f:
-            header = next(csv.reader(f), [])
-        if header != names:
-            path = os.path.join(out_dir, f"sessions_{n_trials}soal.csv")
+    path, k = os.path.join(out_dir, SESSIONS_FILE), 1
+    while _header(path) not in (None, names):
+        path = os.path.join(out_dir, f"sessions_{n_trials}soal{f'_{k}' if k > 1 else ''}.csv")
+        k += 1
     new_file = not os.path.exists(path) or os.path.getsize(path) == 0
     with open(path, "a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=names)

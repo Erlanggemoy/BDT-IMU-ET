@@ -42,21 +42,17 @@
   <div id="msg"></div>
   <div id="info"></div>
   <div class="lg">
-    <b>Node blok</b> (garis putus-putus = menuju state awal)<br>
-    <span class="sw" style="background:#d9d9d9"></span>Block<br>
-    <span class="sw" style="background:#ffffff"></span>1 putih
-    <span class="sw" style="background:#d62728"></span>2 merah<br>
-    <span class="sw" style="background:#f4a582"></span>3-6 diagonal
-    <span class="sw" style="background:#999"></span>0 belum kalibrasi<br>
-    <b>Node pola</b><br>
-    <span class="sw" style="background:#a6dba0"></span>awal
-    <span class="sw" style="background:#ffd700"></span>goal (selesai)
-    <span class="sw" style="background:#fdae61"></span>akhir (tidak selesai)<br>
-    <b>Node tatapan</b> (garis tepi hijau = zona pertama dilihat)<br>
-    <span class="sw" style="background:#d9d9d9"></span>Monitor
-    <span class="sw" style="background:#c6dbef"></span>Timer
-    <span class="sw" style="background:#fdd0a2"></span>Soal
-    <span class="sw" style="background:#fff2cc"></span>A-D<br>
+    <b>State blok</b> (State Labelling)<br>
+    <span id="lgState"></span><br>
+    <b>Garis tepi node blok dan pola</b><br>
+    <span class="sw" style="border:3px solid #2ca02c"></span>awal
+    <span class="sw" style="border:3px solid #e0a800"></span>state akhir / goal<br>
+    <span class="sw" style="border:3px solid #d95f02"></span>pola akhir, belum goal<br>
+    Garis putus-putus dari Block = menuju initial state<br>
+    <b>Node tatapan</b><br>
+    A-D = potongan gambar soal yang dilihat di monitor, <b>bukan</b> state blok fisik<br>
+    <span class="sw" style="border:3px solid #2ca02c"></span>zona pertama dilihat
+    <span class="sw" style="border:3px solid #e0a800"></span>zona terakhir dilihat<br>
     <span style="color:#1f77b4">━</span> pindah tatapan (3x = tiga kali)
     <span style="color:#aaaaaa">┅</span> bagian dari<br>
     <b>Edge</b> (label = urutan langkah)<br>
@@ -72,7 +68,6 @@ const $ = id => document.getElementById(id);
 let trials = [];
 let viz = null;
 
-const STATE_COLOR = s => s === 1 ? "#ffffff" : s === 2 ? "#d62728" : s >= 3 ? "#f4a582" : "#999999";
 const num = v => (v && typeof v.toNumber === "function") ? v.toNumber() : v;
 const edgeColor = p => p.self_loop ? "#9467bd" : (p.kind === "rotate" ? "#ff7f0e" : "#1f77b4");
 
@@ -114,9 +109,8 @@ function showInfo(t) {
 }
 
 // letak node tatapan: hierarki dari atas ke bawah; A B / C D tetap meniru posisi di layar
-const AOI_XY = { Monitor: [0, -360], Timer: [-300, -160], Soal: [250, -160],
-                 A: [40, 40], B: [460, 40], C: [40, 260], D: [460, 260] };
-const AOI_COLOR = { Monitor: "#d9d9d9", Timer: "#c6dbef", Soal: "#fdd0a2" };   // A-D: kuning muda
+const AOI_XY = { Monitor: [0, -470], Timer: [-330, -230], Soal: [250, -230],
+                 A: [40, 60], B: [460, 60], C: [40, 400], D: [460, 400] };
 const QUERIES = {
   blok: ["MATCH (n) WHERE (n:State OR n:Blok) AND n.soal = $k RETURN n ORDER BY n.key",
          "MATCH (a)-[e:TRANSISI|AWAL]->(b) WHERE (a:State OR a:Blok) AND a.soal = $k " +
@@ -128,41 +122,141 @@ const QUERIES = {
          "RETURN a.key AS src, b.key AS dst, e ORDER BY e.seq"],
 };
 
-// node Block di atas, lalu state tiap blok disusun ke bawah di kolomnya sendiri
-const BLOK_X = { A: -420, B: -140, C: 140, D: 420 };
-function blokNodes(recs) {
-  const urut = {};                                    // jumlah state yang sudah ditaruh per blok
+// ---- gambar state (State Labelling): 1 putih, 2 merah, 3-6 segitiga merah, selain itu abu-abu
+const RED = "#ff0000", AWAL = "#2ca02c", AKHIR = "#e0a800", BELUM_GOAL = "#d95f02", BIASA = "#333333";
+const TRI = { 3: "0,0 100,0 100,100", 4: "100,0 100,100 0,100", 5: "0,0 0,100 100,100", 6: "0,0 100,0 0,100" };
+const faceSvg = st => `<rect width="100" height="100" fill="${st === 2 ? RED : st === 1 || TRI[st] ? "#ffffff" : "#999999"}"/>`
+  + (TRI[st] ? `<polygon points="${TRI[st]}" fill="${RED}"/>` : "");
+// papan 2x2 (200 x 200) dari pola "5643": kiri-atas, kanan-atas, kiri-bawah, kanan-bawah
+const papanSvg = pola => [...String(pola)].map((c, j) =>
+  `<g transform="translate(${100 * (j % 2)},${100 * Math.floor(j / 2)})">${faceSvg(Number(c))}`
+  + `<rect width="100" height="100" fill="none" stroke="#333" stroke-width="2"/></g>`).join("");
+// Nama ikut digambar di dalam gambar node, sehingga panah berhenti di tepinya dan tidak menimpa tulisan.
+const svgUrl = (isi, w, tepi, tebal, nama = "") => {
+  const teks = nama ? w * 0.18 + 22 : 0, h = w + 16 + teks;
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w + 16}" height="${h}" viewBox="-8 -8 ${w + 16} ${h}">`
+    + `<rect x="-8" y="-8" width="${w + 16}" height="${h}" fill="#ffffff"/>${isi}`
+    + `<rect width="${w}" height="${w}" fill="none" stroke="${tepi}" stroke-width="${tebal}"/>`
+    + (nama ? `<text x="${w / 2}" y="${w + teks * 0.82}" text-anchor="middle" font-family="Segoe UI, sans-serif" `
+              + `font-size="${teks * 0.75}" fill="#333">${nama}</text>` : "") + "</svg>");
+};
+
+// Kelengkungan panah: yang terkecil yang tidak melewati node lain dan belum dipakai panah di pasangan sama.
+// Titik kendali dihitung dengan rumus yang sama dengan curvedCW / curvedCCW di vis-network.
+function lengkung(from, to, nodes, dipakai) {
+  const a = nodes.find(n => n.id === from), b = nodes.find(n => n.id === to);
+  const lain = nodes.filter(n => n !== a && n !== b);
+  const dx = b.x - a.x, dy = a.y - b.y, jarak = Math.hypot(dx, dy), sudut = Math.atan2(dy, dx);
+  const bebas = (arah, r) => {
+    const f = 0.5 + arah * 0.5 * r, g = sudut + f * Math.PI, m = arah > 0 ? f : 0.5 + 0.5 * r;
+    const vx = a.x + m * jarak * Math.sin(g), vy = a.y + m * jarak * Math.cos(g);
+    for (let t = 0.05; t < 1; t += 0.05) {
+      const x = (1 - t) ** 2 * a.x + 2 * t * (1 - t) * vx + t * t * b.x;
+      const y = (1 - t) ** 2 * a.y + 2 * t * (1 - t) * vy + t * t * b.y;
+      if (lain.some(n => Math.abs(x - n.x) < (n.size || 36) + 14 && Math.abs(y - n.y) < (n.size || 36) + 14)) return false;
+    }
+    return true;
+  };
+  for (let r = 0.15; r < 0.95; r += 0.1) {
+    for (const arah of [1, -1]) {
+      const tipe = arah > 0 ? "curvedCW" : "curvedCCW", tanda = `${from}>${to}${tipe}${r.toFixed(2)}`;
+      const balik = `${to}>${from}${arah > 0 ? "curvedCCW" : "curvedCW"}${r.toFixed(2)}`;  // garis yang sama
+      if (!dipakai.has(tanda) && !dipakai.has(balik) && bebas(arah, r)) {
+        dipakai.add(tanda);
+        return { type: tipe, roundness: r };
+      }
+    }
+  }
+  return { type: "curvedCW", roundness: 0.15 };
+}
+
+// Letak mengikuti gambar Initial Pattern: A B di atas, C D di bawah, Block di tengah. State 1 = pusat blok,
+// 2 = sisi merah (menjauhi Block), DIAG[0] = diagonal di sisi luar (Left/Right Face), sisanya di sekitarnya.
+const SIGN = { A: [-1, -1], B: [1, -1], C: [-1, 1], D: [1, 1] };
+const DIAG = { A: [6, 5, 3, 4], B: [3, 6, 4, 5], C: [5, 4, 3, 6], D: [4, 3, 5, 6] };
+function stateXY(blok, st) {
+  const [sx, sy] = SIGN[blok], i = DIAG[blok].indexOf(st);
+  const [dx, dy] = st === 1 ? [0, 0] : st === 2 ? [0, 200]
+    : i >= 0 ? [[210, 0], [210, 200], [-135, 200], [210, -110]][i] : [0, -110];      // terakhir: state 0
+  return { x: sx * (230 + dx), y: sy * (190 + dy) };
+}
+function blokNodes(recs, edgeRecs) {
+  const awal = new Set(), akhir = {};                  // akhir: blok -> key state terakhir
+  edgeRecs.forEach(r => {                              // urut seq
+    const e = r.get("e"), dst = r.get("dst");
+    if (e.type === "AWAL") awal.add(dst);
+    else akhir[r.get("src").replace(/\d+$/, "")] = dst;  // key state = <soal>|A1
+  });
+  const last = new Set(Object.values(akhir));
   return recs.map(r => {
     const p = r.get("n").properties;
     if (p.nama) {                                     // node :Blok
-      return { id: p.key, label: p.nama, x: -60, y: -200,
+      return { id: p.key, label: p.nama, shape: "box", x: 0, y: 0, margin: 12,
                title: `${p.nama} · total ${num(p.perpindahan)} kali flip/rotasi`,
                color: { background: "#d9d9d9", border: "#333" } };
     }
-    const st = num(p.state), i = urut[p.block] = (urut[p.block] ?? -1) + 1;
-    return { id: p.key, label: String(p.node), title: `Blok ${p.block}, state ${st}`,
-             x: BLOK_X[p.block] + (i % 2 ? 60 : -60), y: i * 130,      // zigzag agar edge tidak menimpa node
-             color: { background: STATE_COLOR(st), border: "#333" },
-             font: { color: st === 2 ? "#ffffff" : "#000000" } };
+    const st = num(p.state), tanda = [];
+    if (awal.has(p.key)) tanda.push("state awal");
+    if (last.has(p.key)) tanda.push("state akhir");
+    const tepi = last.has(p.key) ? AKHIR : awal.has(p.key) ? AWAL : BIASA;
+    return { id: p.key, shape: "image", size: 44, ...stateXY(p.block, st),
+             title: [`Blok ${p.block}, state ${st}`, ...tanda].join(" · "),
+             image: svgUrl(faceSvg(st), 100, tepi, tepi === BIASA ? 3 : 9, p.node) };
   });
 }
-function polaNode(p) {
-  const bg = p.goal ? "#ffd700" : p.awal ? "#a6dba0" : p.akhir ? "#fdae61" : "#ffffff";
-  return { id: p.key, label: String(p.pattern), title: `Pola ${p.pattern} · dikunjungi ${num(p.kunjungan)}x`,
-           color: { background: bg, border: "#333" } };
+
+// pola = papan 2x2 mini, disusun berkelok lima per baris menurut urutan pertama kali muncul
+function polaNodes(recs, edgeRecs) {
+  const urut = [];
+  const catat = k => { if (!urut.includes(k)) urut.push(k); };
+  recs.filter(r => r.get("n").properties.awal).forEach(r => catat(r.get("n").properties.key));
+  edgeRecs.forEach(r => { catat(r.get("src")); catat(r.get("dst")); });
+  recs.forEach(r => catat(r.get("n").properties.key));
+  return recs.map(r => {
+    const p = r.get("n").properties, i = urut.indexOf(p.key), baris = Math.floor(i / 5);
+    const kolom = baris % 2 ? 4 - i % 5 : i % 5;
+    const tepi = p.goal ? AKHIR : p.awal ? AWAL : p.akhir ? BELUM_GOAL : BIASA;
+    return { id: p.key, shape: "image", size: 60,
+             x: kolom * 220, y: baris * 240, image: svgUrl(papanSvg(p.pattern), 200, tepi, tepi === BIASA ? 4 : 14, p.pattern),
+             title: `Pola ${p.pattern} · dikunjungi ${num(p.kunjungan)}x` };
+  });
 }
-function aoiNode(p) {
+
+// ---- node tatapan: A-D = potongan gambar soal di kuadran itu, Soal = gambar utuh, Timer / Monitor = ikon
+const JAM = `<circle cx="50" cy="55" r="30" fill="none" stroke="#333" stroke-width="5"/>`
+  + `<rect x="44" y="13" width="12" height="9" fill="#333"/>`
+  + `<path d="M50 55V36M50 55L63 62" stroke="#333" stroke-width="5" stroke-linecap="round"/>`;
+function aoiIsi(nama, goal) {
+  if (nama === "Timer") return JAM;
+  if (nama === "Soal") return `<g transform="scale(.5)">${papanSvg(goal)}</g>`;
+  if (nama === "Monitor") {
+    return `<path d="M8 20H92V72H8ZM50 20V84M32 85H68" fill="none" stroke="#333" stroke-width="4"/>`
+      + `<g transform="translate(13,30) scale(.32)">${JAM}</g><g transform="translate(57,32) scale(.14)">${papanSvg(goal)}</g>`;
+  }
+  return faceSvg(Number(goal["ABCD".indexOf(nama)]));
+}
+// nama dan lama melihat di bawah gambar; zona pertama sekaligus terakhir = tepi hijau + emas
+function aoiSvg(isi, awal, akhir, nama, lama) {
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="166" viewBox="-10 -10 120 166">`
+    + `<rect x="-10" y="-10" width="120" height="166" fill="#fff"/>${isi}`
+    + `<rect width="100" height="100" fill="none" stroke="${awal ? AWAL : akhir ? AKHIR : BIASA}" stroke-width="${awal || akhir ? 9 : 3}"/>`
+    + (awal && akhir ? `<rect x="8" y="8" width="84" height="84" fill="none" stroke="${AKHIR}" stroke-width="7"/>` : "")
+    + `<g text-anchor="middle" font-family="Segoe UI, sans-serif" fill="#333">`
+    + `<text x="50" y="126" font-size="23" font-weight="600">${nama}</text><text x="50" y="149" font-size="20">${lama}</text></g></svg>`);
+}
+function aoiNode(p, goal) {
   const nama = p.nama || p.zona, [x, y] = AOI_XY[nama], ms = num(p.total_ms);   // nama: Area, zona: Zona
-  const kali = p.kunjungan == null ? "" : ` · dilihat ${num(p.kunjungan)}x`;
-  return { id: p.key, label: `${nama}\n${(ms / 1000).toFixed(1)} s`, x, y, fixed: true,
-           title: `${nama}${p.posisi ? " (" + p.posisi + ")" : ""}${kali} · total ${ms} ms`,
-           borderWidth: p.awal ? 4 : 2,
-           color: { background: AOI_COLOR[nama] || "#fff2cc", border: p.awal ? "#2ca02c" : "#333" } };
+  const tanda = [p.posisi && `(${p.posisi})`, p.kunjungan != null && `dilihat ${num(p.kunjungan)}x`, `total ${ms} ms`,
+                 p.awal && "zona pertama", p.akhir && "zona terakhir"].filter(Boolean);
+  return { id: p.key, shape: "image", size: nama.length === 1 ? 60 : 54, x, y, title: [nama, ...tanda].join(" · "),
+           image: aoiSvg(aoiIsi(nama, goal), p.awal, p.akhir, nama, (ms / 1000).toFixed(1) + " s") };
 }
 
 // MEMUAT = hierarki (putus-putus). PINDAH digabung per pasangan zona: label = jumlah, tebal = sering
-function aoiEdges(edgeRecs) {
-  const agg = {}, out = [];
+function aoiEdges(edgeRecs, nodes) {
+  const agg = {}, out = [], dipakai = new Set();
   edgeRecs.forEach(r => {
     const e = r.get("e"), from = r.get("src"), to = r.get("dst"), id = from + ">" + to;
     if (e.type === "MEMUAT") {
@@ -172,7 +266,8 @@ function aoiEdges(edgeRecs) {
     }
   });
   Object.values(agg).forEach(a => out.push({ id: a.id, from: a.from, to: a.to, label: a.seqs.length + "x",
-    width: Math.min(1 + a.seqs.length, 8), title: "pindah ke-" + a.seqs.join(", "), color: { color: "#1f77b4" } }));
+    width: Math.min(1 + a.seqs.length, 8), title: "pindah ke-" + a.seqs.join(", "), color: { color: "#1f77b4" },
+    smooth: lengkung(a.from, a.to, nodes, dipakai) }));
   return out;
 }
 
@@ -196,10 +291,14 @@ async function show() {
   }
   if (aoi && !nodeRecs.length) { $("msg").textContent = "Soal ini belum punya data tatapan (aoi_events.csv)."; return; }
 
+  // pola gambar soal; "0000" (abu-abu) bila node Soal dikirim sebelum ada pola_goal
+  const goal = /^[1-6]{4}$/.test(t.s.pola_goal || "") ? t.s.pola_goal : "0000";
+
   // ID node = key unik dari ekspor; ID edge = src + seq, jadi tidak ada yang saling menimpa
-  const toNode = aoi ? aoiNode : polaNode;
-  const nodes = blok ? blokNodes(nodeRecs) : nodeRecs.map(r => toNode(r.get("n").properties));
-  const edges = aoi ? aoiEdges(edgeRecs) : edgeRecs.map(r => {
+  const nodes = blok ? blokNodes(nodeRecs, edgeRecs) : aoi ? nodeRecs.map(r => aoiNode(r.get("n").properties, goal))
+    : polaNodes(nodeRecs, edgeRecs);
+  const kembar = {}, dipakai = new Set();             // gerakan berulang di pasangan node sama: lengkung berbeda
+  const edges = aoi ? aoiEdges(edgeRecs, nodes) : edgeRecs.map(r => {
     if (r.get("e").type === "AWAL") {                 // Block -> state awal: putus-putus, tanpa label
       return { id: "awal#" + r.get("src") + ">" + r.get("dst"), from: r.get("src"), to: r.get("dst"),
                dashes: true, smooth: false, color: { color: "#aaaaaa" } };
@@ -208,22 +307,30 @@ async function show() {
     const title = blok
       ? `#${seq} ${p.kind}${num(p.rot_deg) ? " " + num(p.rot_deg) + "°" : ""} · ${num(p.t_ms)} ms`
       : `#${seq} ${p.from_node}→${p.to_node} (${p.kind}) · ${num(p.t_ms)} ms`;
+    const pasangan = r.get("src") + ">" + r.get("dst"), k = kembar[pasangan] = (kembar[pasangan] ?? -1) + 1;
     return { id: r.get("src") + "#" + seq, from: r.get("src"), to: r.get("dst"), label: String(seq),
-             title, color: { color: edgeColor(p) } };
+             title, width: 2, color: { color: edgeColor(p) },
+             smooth: r.get("src") === r.get("dst") ? undefined : lengkung(r.get("src"), r.get("dst"), nodes, dipakai),
+             selfReference: { size: 24 + 14 * k, angle: Math.PI / 4 } };
   });
 
   const options = {
     nodes: { shape: "box", font: { size: 18, face: "Segoe UI" }, borderWidth: 2, margin: 10 },
-    edges: { arrows: { to: { enabled: true } }, font: { size: 14, align: aoi ? "horizontal" : "middle" },
+    edges: { arrows: { to: { enabled: true } }, font: { size: 18, strokeWidth: 5, align: "horizontal" },
              smooth: { type: "curvedCW", roundness: 0.15 }, selfReference: { size: 25 } },
-    physics: aoi || blok ? false : { stabilization: { iterations: 300 } },
+    physics: false,
   };
   if (viz) viz.destroy();
   viz = new vis.Network($("viz"), { nodes: new vis.DataSet(nodes), edges: new vis.DataSet(edges) }, options);
   $("msg").textContent = aoi
     ? `Selesai digambar: ${nodes.length} node, ${edgeRecs.filter(r => r.get("e").type === "PINDAH").length} perpindahan tatapan.`
+      + (goal === "0000" ? " Gambar soal belum ada: jalankan lagi tools/export_neo4j.py --push, lalu klik Hubungkan." : "")
     : `Selesai digambar: ${nodes.length} node, ${edgeRecs.filter(r => r.get("e").type !== "AWAL").length} perpindahan.`;
 }
+
+$("lgState").innerHTML = [[1, "putih"], [2, "merah"], [6, "kiri-atas"], [3, "kanan-atas"], [4, "kanan-bawah"],
+                          [5, "kiri-bawah"], [0, "belum kalibrasi"]].map(([st, nama]) =>
+  `<img src="${svgUrl(faceSvg(st), 100, "#333", 5)}" width="18" style="vertical-align:middle"> ${st} ${nama}`).join("<br>");
 
 const saved = JSON.parse(localStorage.getItem("bdtViewer") || "{}");   // password tidak disimpan
 if (saved.url) { $("url").value = saved.url; $("user").value = saved.user || "neo4j"; $("db").value = saved.db || "neo4j"; }

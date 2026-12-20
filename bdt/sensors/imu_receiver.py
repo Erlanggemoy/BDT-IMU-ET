@@ -24,6 +24,7 @@ from collections import deque
 
 FACE_NAMES = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
 OFFLINE_S = 3.0          # blok dianggap OFFLINE jika tidak ada paket selama ini (detik)
+STUCK_S = 1.0            # Euler tepat 0,0,0 selama ini (detik) saat soal = sensor macet
 CMD_PORT = 8801          # port perintah di blok (kalibrasi)
 DIAG_ORDER = [6, 3, 4, 5]
 CAL_RESULT = {
@@ -90,6 +91,7 @@ class Block:
         self.rots = 0
         self.rot_deg = 0
         self.ignore_until = 0.0     # abaikan perubahan sesaat setelah kalibrasi
+        self.zero_since = None      # sejak kapan Euler terus tepat 0,0,0 (sensor BNO055 macet)
 
 
 def _ts(now):
@@ -122,7 +124,9 @@ class ImuTracker:
         self.seq_events = []               # log urutan: satu dict per perubahan state
         self.seq_patterns = []             # pola A B C D sesudah tiap event (seq 0 = awal)
         self.levels = {}                   # level -> {key: [flips, rots, derajat]}
-        self.dropped = set()               # blok yang sempat offline saat tes
+        self.dropped = set()               # blok yang sempat offline atau restart saat tes
+        self.stuck = set()                 # blok yang sensornya macet saat soal berjalan
+        self.state_t = 0.0                 # waktu perubahan state terakhir (blok mana pun)
         self.cal_result = {}               # key -> kode hasil kalibrasi terakhir
         self._lock = threading.RLock()
 
@@ -205,6 +209,8 @@ class ImuTracker:
                     b.restarts += 1                 # KBS4 dan KBS5 sama-sama reset, hitung sekali
                     b.last_restart = now
                     b.state = None
+                    if self.level > 0:
+                        self.dropped.add(key)
                     self.note(now, f"{key}: blok restart, kalibrasi diagonal hilang (kirim 'c' lagi)")
             b.last_count[typ] = c
 
@@ -212,6 +218,7 @@ class ImuTracker:
             if typ == "KBS4":
                 b.motion = msg["motion"]
                 b.euler = msg["euler"]
+                self._check_stuck(key, b, now)
                 b.analog = msg["analog"]
             else:
                 b.stable = msg["stable"]
@@ -224,7 +231,21 @@ class ImuTracker:
                             if now >= b.ignore_until:
                                 self._count_change(key, b.state, new, now)
                         b.state = new
+                        self.state_t = now
             return key
+
+    def _check_stuck(self, key, b, now):
+        """Euler tepat 0,0,0 terus-menerus = sensor tidak memberi data; state blok tidak akan berubah."""
+        if any(b.euler):
+            b.zero_since = None
+            return
+        if b.zero_since is None:
+            b.zero_since = now
+        if (self.level > 0 and self.phase == PHASE_TASK and key not in self.stuck
+                and now - b.zero_since >= STUCK_S):
+            self.stuck.add(key)
+            self.note(now, f"PERINGATAN {key}: sensor macet saat soal berjalan (Euler 0,0,0). "
+                           f"Gerakan blok ini tidak tercatat.")
 
     def _count_change(self, key, old, new, now):
         old_face, old_code = old
@@ -287,12 +308,30 @@ class ImuTracker:
                 self.phase_t0 = time.time() if now is None else now
                 self._log_pattern(self.phase_t0)
 
+    def solved_at(self, goal, now):
+        """Waktu pola A..D mencapai goal (mis. [5, 6, 4, 3]), atau None bila belum.
+
+        Hanya di fase soal dan bila semua blok online. Nilainya = waktu perubahan state terakhir,
+        sama dengan waktu event terakhir di log urutan (blok sudah diam STABLE_MS di firmware).
+        """
+        with self._lock:
+            keys = self.pattern_keys()
+            if self.level <= 0 or self.phase != PHASE_TASK or len(goal) != len(keys):
+                return None
+            for k, code in zip(keys, goal):
+                b = self.blocks.get(k)
+                if (b is None or b.state is None or b.state[1] != code
+                        or now - b.last_seen >= self.offline_s):
+                    return None
+            return max(self.state_t, self.phase_t0)
+
     def reset_counts(self):
         with self._lock:
             for b in self.blocks.values():
                 b.flips = b.rots = b.rot_deg = 0
             self.levels.clear()
             self.dropped.clear()
+            self.stuck.clear()
             self.moves.clear()
             self.seq_events.clear()
             self.seq_patterns.clear()
@@ -388,7 +427,7 @@ class ImuTracker:
                 tot["rots"] += r
                 tot["deg"] += d
             return {"levels": levels, "total": tot, "expected": self.expected,
-                    "seen": len(self.blocks), "dropped": sorted(self.dropped),
+                    "seen": len(self.blocks), "dropped": sorted(self.dropped), "stuck": sorted(self.stuck),
                     **self.sequence()}
 
     def uncalibrated_faces(self):
@@ -456,8 +495,11 @@ class ImuReceiverThread(threading.Thread):
             self.tracker.feed(parse(data.decode("ascii", "ignore")), ip, time.time())
 
     # --- antarmuka untuk aplikasi (thread utama) ---
-    def set_level(self, level, phase=PHASE_TASK):
-        self.tracker.set_level(level, phase)
+    def set_level(self, level, phase=PHASE_TASK, now=None):
+        self.tracker.set_level(level, phase, now)
+
+    def solved_at(self, goal):
+        return self.tracker.solved_at(goal, time.time())
 
     def reset_counts(self):
         self.tracker.reset_counts()

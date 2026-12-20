@@ -80,3 +80,13 @@ def test_tulis_csv_dan_header_berbeda_ke_file_lain(tmp_path):
     assert p3.endswith("sessions_3soal.csv")                  # file lama tidak rusak
     with open(p1, newline="", encoding="utf-8") as f:
         assert len(list(csv.DictReader(f))) == 2
+
+
+def test_header_berbeda_tidak_ditulis_ke_file_2soal_yang_lama(tmp_path):
+    for name in ("sessions.csv", "sessions_2soal.csv"):
+        (tmp_path / name).write_text("session_id,kolom_lama\nx,1\n", encoding="utf-8")
+    from bdt.data.research_results import append_research_row
+    paths = [append_research_row({"session_id": i}, 2, out_dir=str(tmp_path)) for i in ("a", "b")]
+    assert [p.replace("\\", "/").rsplit("/", 1)[1] for p in paths] == ["sessions_2soal_2.csv"] * 2
+    assert (tmp_path / "sessions_2soal.csv").read_text(encoding="utf-8").count("\n") == 2
+    assert (tmp_path / "sessions_2soal_2.csv").read_text(encoding="utf-8").count("session_id") == 1
