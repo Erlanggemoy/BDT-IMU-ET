@@ -1,0 +1,81 @@
+%============================================================
+% HALAMAN SAMPUL: PROGRES PROYEK AKHIR
+%============================================================
+\begin{titlepage}
+  \newgeometry{top=2.5cm, bottom=2.5cm, left=3.0cm, right=2.5cm}
+
+  % Ukur tinggi blok teks kanan agar logo bisa disamakan
+  \newsavebox{\ProgresLabelBox}
+  \newlength{\ProgresLabelH}
+  \sbox{\ProgresLabelBox}{%
+    \begin{minipage}[b]{0.60\textwidth}%
+      \raggedleft%
+      {\FontCoverRingkasLabel\bfseries PROGRES\\[2pt]PROYEK AKHIR\par}%
+    \end{minipage}%
+  }
+  \settototalheight{\ProgresLabelH}{\usebox{\ProgresLabelBox}}
+
+  % Header: Logo (kiri, tinggi = sedikit lebih besar dari teks) + Label (kanan)
+  \noindent
+  \begin{minipage}[b]{0.35\textwidth}
+    \raisebox{-0.25cm}{\includegraphics[height=1.43\ProgresLabelH, keepaspectratio]{assets/pens/logo_pens_grayscale.png}}
+  \end{minipage}%
+  \hfill
+  \usebox{\ProgresLabelBox}
+
+  \vfill
+
+  % Judul Proyek Akhir
+  \begin{center}
+    {\FontCoverRingkasIsi\bfseries \JudulPA\par}
+  \end{center}
+
+  \vfill
+
+  % Identitas & Pembimbing
+  \begin{center}
+    {\FontCoverRingkasIsi\bfseries \NamaMahasiswa\par}
+    {\FontCoverRingkasIsi NRP. \NRP\par}
+
+    \vspace{0.3cm}
+
+    {\FontCoverRingkasIsi\bfseries DOSEN PEMBIMBING\par}
+    \vspace{0.15cm}
+    {\FontCoverRingkasPembimbing \NamaPembimbingSatu\par}
+    {\FontCoverRingkasPembimbing NIP. \NIPPembimbingSatu\par}
+    
+    \vspace{0.35cm}
+    {\FontCoverRingkasPembimbing \NamaPembimbingDua\par}
+    {\FontCoverRingkasPembimbing NIP. \NIPPembimbingDua\par}
+
+    \ifcsvoid{NamaPembimbingTiga}{}{%
+      \vspace{0.35cm}
+      {\FontCoverRingkasPembimbing \NamaPembimbingTiga\par}
+      {\FontCoverRingkasPembimbing NIP. \NIPPembimbingTiga\par}
+    }
+
+    \ifcsvoid{NamaPembimbingIndustri}{}{%
+      \vspace{0.35cm}
+      {\FontCoverRingkasPembimbing \NamaPembimbingIndustri\par}
+      \ifcsvoid{NIPPembimbingIndustri}{}{%
+        {\FontCoverRingkasPembimbing NIP. \NIPPembimbingIndustri\par}
+      }
+      \ifcsvoid{NamaPerusahaanIndustri}{}{%
+        {\FontCoverRingkasPembimbing \NamaPerusahaanIndustri\par}
+      }
+    }
+  \end{center}
+
+  \vfill
+
+  % Program Studi & Institusi
+  \begin{center}
+    {\FontCoverRingkasIsi\bfseries PROGRAM STUDI SARJANA TERAPAN\par}
+    {\FontCoverRingkasIsi\bfseries \MakeUppercase{\NamaProdi}\par}
+    {\FontCoverRingkasIsi\bfseries \MakeUppercase{\NamaDepartemen}\par}
+    {\FontCoverRingkasIsi\bfseries POLITEKNIK ELEKTRONIKA NEGERI SURABAYA\par}
+    {\FontCoverRingkasIsi\bfseries \TahunLulus\par}
+  \end{center}
+
+  \restoregeometry
+\end{titlepage}

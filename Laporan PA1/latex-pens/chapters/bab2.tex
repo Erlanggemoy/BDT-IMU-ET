@@ -1,0 +1,224 @@
+% !TEX root = ../main_progres.tex
+\chapter{KAJIAN PUSTAKA}
+\label{bab:kajian-pustaka}
+
+Proyek akhir ini menggunakan konsep \textit{Perception-Action Cycle} sebagai landasan untuk memahami keterkaitan antara persepsi dan aksi selama pengerjaan \textit{Block Design Test} (BDT), yaitu tes menyusun balok berwarna untuk mengukur kemampuan visuospasial. Data persepsi direkam menggunakan \textit{eye tracker} dan data aksi menggunakan IMU, lalu keduanya direpresentasikan sebagai graf agar hubungan antarkejadian persepsi dan kasi dapat dimodelkan secara terstruktur. Graf tersebut kemudian diolah menggunakan \textit{Graph Neural Network} (GNN) untuk menganalisis pola perilaku peserta. Bab ini membahas teori dan penelitian terdahulu yang mendukung pengembangan sistem tersebut, meliputi kemampuan visuospasial, BDT, \textit{Perception-Action Cycle}, \textit{Eye Tracking}, IMU dan \textit{Graph Neural Network}.
+
+\section{DESKRIPSI PERMASALAHAN}
+
+\subsubsection{Keterbatasan Pengamatan Manual yang Berorientasi Hasil Akhir}
+
+Prosedur BDT konvensional bergantung pada pengamatan psikolog yang mencatat performa peserta menggunakan stopwatch dan indikator dikotomis (benar/salah)~\cite{kohs1920}. Pendekatan ini tidak merekam dinamika proses kognitif yang terjadi secara \textit{real-time} selama pengerjaan, seperti strategi penyelesaian, tingkat keraguan, dan pola koreksi diri. Dua peserta dengan waktu dan hasil akhir yang identik dapat memiliki proses eksekusi yang sepenuhnya berbeda: satu bekerja secara linear, sementara yang lain melalui \textit{trial-and-error} yang masif. Perbedaan ini tidak dapat dikuantifikasi oleh metode konvensional yang hanya berorientasi pada hasil akhir (\textit{outcome-oriented assessment}).
+
+\subsubsection{Data pandangan dan manipulasi balok belum dihubungkan pada tingkat kejadian}
+
+Besari et al. menggabungkan hand tracker, eye tracker yang dikenakan peserta BDT, dan kamera overhead untuk mengukur BDT~\sitasikosong{}, lalu menambahkan sensor rotasi dan sensor tekanan di dalam balok~\sitasikosong{}. Kerangka berikutnya menggabungkan seluruh sensor tersebut dan mengkaji korelasi antara postur tangan, waktu penyelesaian, dan pola perhatian~\sitasikosong{}. Hubungan tersebut dianalisis antarindikator yang diringkas per peserta, sehingga jeda antara saat peserta melihat soal dan saat memutar balok belum dihitung.
+
+\subsubsection{Hubungan waktu antara pandangan dan manipulasi belum dimodelkan sebagai graf}
+
+Pada penelitian Besari et al.~\sitasikosong{}, rotasi balok direpresentasikan sebagai graf dan diolah menggunakan Graph Convolutional Network (GCN) untuk membandingkan pola rotasi peserta dengan pola kunci. Graf tersebut hnaya dibentuk dari data rotasi. Cha et al.~\sitasikosong{} menampilkan data pandangan dan penempatan balok pada satu garis waktu, tetapi tidak memodelkannya sebagai struktur yang saling terhubung. Urutan dan selisih waktu antara melihat soal dan memutar balok belum direpresentasikan secara eksplisit.
+
+Untuk menjawab ketiga permasalahan tersebut, proyek akhir ini merekam data screenbased eye tracker dan IMU untuk program berbasis python dengan acuan waktu yang sama. Kedua data diubah menjadi graf persepsi dan graf aksi, lalu hubungan temporal keduanya dimodelkan menggunakan GNN.
+
+\section{TEORI PENUNJANG}
+
+\subsection{\textit{Perception-Action Cycle}}
+
+\textit{Perception-Action Cycle} (PAC) adalah konsep yang menjelaskan hubungan berkelanjutan antara persepsi dan tindakan. Fuster~\sitasikosong{} menggambarkan PAC sebagai aliran informasi melingkar yaitu informasi dari lingkungan diterima oleh organ sensorik, diteruskan ke organ motorik untuk menghasilkan informasi sensorik baru. Siklus ini terus berlangsung selama seseorang melakukan perilaku yang memiliki tujuan.
+
+Kubota et al.~\sitasikosong{} menggunakan konsep yang sama, yang disebut \textit{perceiving-acting cycle}, untuk menjelaskan persepsi berbasis prediksi. Seseorang membentuk perkiraan tentang kondisi lingkungan, bertindak berdasarkan perkiraan tersebut, lalu mengamati hasilnya untuk memperbaiki perkiraan berikutnya. Konsep ini juga menjadi dasar penelitian Besari et al.~\sitasikosong{} dalam mengembangkan system pengukuran BDT~\sitasikosong{}.
+
+Fuster~\sitasikosong{} juga menjelaskan bahwa memori kerja berperan sebagai penghubung dalam siklus ini. Informasi yang baru diterima disimpan sementara, lalu digunakan untuk menentukan tindakan berikutnya.
+
+Dalam BDT, PAC terjadi ketika peserta melihat pola target (persepsi), memutar balok (aksi), lalu melihat kembali pola untuk memeriksa hasil susunannya yang menentukan persepsi berikutnya. Proyek akhir ini ini merekam kedua sisi siklus tersebut. Persepsi direpresentasikan oleh arah pandangan peserta pada monitor yang direkam \textit{eye tracker}, sedangkan aksi direpresentasikan oleh rotasi balok yang direkam IMU. \textit{Timestamp} menjadi variable utama yang menghubungkan keduanya, karena satu siklus ditentukan oleh urutan waktu dan selisih waktu antara pandangan pada soal dan rotasi balok yang mengikutinya.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=7.5cm]{alur-pac.jpeg}
+\caption{Alur Perception-Action Cycle}
+\label{fig:alur-pac}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=11.9cm]{ilustrasi-pac.png}
+\caption{Ilustrasi Perception-Action Cycle}
+\label{fig:ilustrasi-pac}
+\end{figure}
+
+\subsection{\textit{Block Design Test}}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=6.2cm]{bdt.jpeg}
+\caption{Block Design Test}
+\label{fig:bdt}
+\end{figure}
+
+\textit{Block Design Test} (BDT) diperkenalkan oleh Kohs~\sitasikosong{} pada tahun 1920. Dalam test ini, peserta menyusun balok berwarna agar sisi atasnya membentuk pola dua dimensi yang ditampilkan sebagai target. Setiap balok memiliki enam sisi, yaitu dua sisi merah, dua sisi putih dan dua sisi diagonal merah-putih. Sisi diagonal dapat membentuk empat arah berbeda bergantung pada rotasi balok, sehingga peserta perlu memilih sisi yang tepat sekaligus memutarnya kearah yang sesuai. Proyek akhir ini menggunakan pola dengan empat balok yang disusun dalam formasi 2x2.
+
+Penilaian BDT umumnya didasarkan pada ketepatan susunan dan waktu penyelesaian. Kohs juga menghitung jumlah gerakan yang dilakukan peserta~\sitasikosong{}. Dalam praktiknya, strategi peserta, seperti urutan penyusunan atau kesalahan yang dilakukan, diamati secara kualitatif oleh pemeriksa~\sitasikosong{},~\sitasikosong{}.
+
+BDT memperlihatkan sebagian besar strategi pemecahan masalah peserta melalui manipulasi balok yang dilakukannya~\sitasikosong{}. Hal ini membuat BDT sesuai untuk direkam dengan sensor. Perkembangan eye tracking, sensor tertanam, dan kecerdasan buatan memungkinkan proses pengerjaan BDT diukur secara lebih rinci~\sitasikosong{}.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[t]{0.48\linewidth}
+\centering
+\includegraphics[width=\linewidth,height=5cm,keepaspectratio]{bdt-observer.png}
+\caption{Block Design Test dengan pengawas(oberserver)~\cite{hamilton2017}}
+\label{fig:bdt-observer}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\linewidth}
+\centering
+\includegraphics[width=\linewidth,height=5cm,keepaspectratio]{bdt-observerless.jpeg}
+\caption{Block Design Test tanpa pengawas(oberserverles)~\cite{besari2024sii}}
+\label{fig:bdt-observerless}
+\end{minipage}
+\end{figure}
+
+\subsection{Eye Tracking}
+
+Mata manusia merupakan sistem optik kompleks yang berfungsi sebagai organ utama dalam persepsi visual. Struktur dasarnya terdiri dari kornea, lensa, retina, dan otot ekstraokular yang bekerja secara sinergis untuk menghasilkan persepsi spasial dan temporal terhadap lingkungan. Pergerakan mata dikontrol oleh sistem saraf pusat melalui enam otot ekstraokular, yang memungkinkan berbagai jenis gerakan sebagai berikut~\cite{holmqvist2011}:
+
+\begin{itemize}[leftmargin=*]
+  \item \textit{Fixation} adalah kondisi ketika mata relatif diam dan terfokus pada satu titik selama periode waktu tertentu, misalnya 100-300 milidetik, memungkinkan otak memproses informasi visual secara detail dari area tersebut.
+  \item \textit{Saccade} adalah gerakan mata yang cepat dan mendadak antara satu titik fiksasi ke titik fiksasi lainnya, berfungsi memindahkan fokus penglihatan tanpa memproses informasi visual secara aktif selama gerakan berlangsung.
+  \item \textit{Smooth pursuit} adalah gerakan mata yang halus dan kontinu saat mengikuti objek yang bergerak, berbeda dengan \textit{saccade} yang bersifat diskrit dan cepat.
+\end{itemize}
+
+Gerakan-gerakan ini mencerminkan proses atensi dan kognisi yang sedang berlangsung di otak. Studi menunjukkan bahwa pola pandangan mata dapat memberikan gambaran tentang fokus perhatian seseorang, baik secara sadar maupun implisit, sehingga menjadikan mata sebagai jendela terhadap aktivitas kognitif internal~\cite{holmqvist2011}. Oleh karena itu, memahami dinamika pergerakan mata sangat penting dalam konteks evaluasi atensi, pembelajaran visual, serta interaksi manusia-komputer.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=11.6cm]{fixation-saccade.jpeg}
+
+\vspace{4pt}
+{\FontSumber\itshape Sumber: \url{https://www.eyelogicsolutions.com/introduction-eye-tracking/}\par}
+
+\caption{Ilustrasi Fixation dan Saccade}
+\label{fig:fixation-saccade}
+\end{figure}
+
+Aktivitas \textit{eye-tracking} adalah proses mengukur dan menganalisis arah serta pola pandangan mata untuk memahami fokus visual dan beban kognitif seseorang saat melakukan suatu tugas. \textit{Eye-tracking} tidak hanya merekam posisi pandangan, tetapi juga menjelaskan bagaimana seseorang mengalokasikan perhatiannya, seberapa lama ia memproses suatu informasi, dan urutan pengamatannya terhadap objek visual~\cite{holmqvist2011}. Teknologi \textit{eye tracker} digunakan untuk merekam gerakan mata ini secara non-invasif, biasanya melalui sensor inframerah yang melacak refleksi kornea dan posisi pupil. Beberapa metrik kuantitatif utama yang dihasilkan meliputi:
+
+\begin{itemize}[leftmargin=*]
+  \item \textit{Gaze point} adalah koordinat titik pandang mata pada suatu bidang pada momen waktu tertentu.
+  \item Durasi fiksasi adalah lamanya waktu mata berhenti pada satu titik/area, yang umumnya berkorelasi dengan tingkat pemrosesan kognitif atau kesulitan yang dialami terhadap informasi di area tersebut.
+  \item \textit{Scanpath} adalah urutan lintasan pandangan yang menggambarkan rangkaian fiksasi dan \textit{saccade} dari waktu ke waktu, merepresentasikan strategi visual seseorang dalam mengamati suatu objek atau tugas.
+  \item \textit{Area of Interest} (AOI) adalah wilayah tertentu pada bidang pengamatan yang didefinisikan untuk menganalisis seberapa sering dan lama perhatian visual tertuju pada wilayah tersebut.
+\end{itemize}
+
+Metrik-metrik ini kemudian dianalisis untuk menginterpretasi perilaku visual dan proses mental yang terjadi selama observasi. Dalam konteks proyek akhir ini, penggunaan \textit{eye tracker} berbasis layar membatasi pengukuran \textit{gaze} pada bidang dua dimensi layar, sehingga AOI yang relevan didefinisikan sebagai area pola target BDT versus area di luar bidang pola tersebut.
+
+\subsection{IMU dan Orientasi Balok}
+
+\textit{Inertial Measurement Unit (IMU)} adalah sensor yang mengukur Gerak dan orientasi benda. IMU umumnya terdiri atas akselerometer dan giroskop. Akselerometer mengukur percepatan, termasuk percepatan gravitasi, sehingga dapat menunjukkan kemiringan benda saat diam. Giroskop mengukur kecepatan sudut, sehingga dapat menunjukkan perubahan orientasi saat benda berputar. Sebagian IMU juga dilengkapi magnetometer yang mengukur arah medan magnet bumi sebagai acuan arah horizontal.
+
+Data keiga sensor tersebut digabungkan melalui proses fusi sensor (sensor fusion). Akselerometer
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=5.0cm]{finite-state.jpeg}
+\caption{Finite State dari sebuah}
+\label{fig:finite-state}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=12.2cm]{graph-bdt.png}
+\caption{Graph Representation dari setiap BDT}
+\label{fig:graph-bdt}
+\end{figure}
+
+Ketika rotasi 90\textdegree{} dilakukan pada sisi berwarna solid (merah atau putih) tanpa mengubah atribut yang terlihat, transisi ini direpresentasikan sebagai \textit{self-loop} pada node yang sama; sebaliknya, rotasi pada sisi diagonal menghasilkan empat atribut berbeda pada tiap putaran 90\textdegree{}, sehingga tercipta \textit{edge} baru menuju \textit{node} atribut yang berbeda.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=5.6cm]{graph-balok.png}
+\caption{Graph Representation dari setiap balok BDT}
+\label{fig:graph-balok}
+\end{figure}
+
+Representasi ini memungkinkan seluruh riwayat manipulasi balok oleh peserta direkam sebagai satu graf berarah yang mencerminkan strategi dan pola pergerakan selama pengerjaan BDT~\cite{besari2024sii}.
+
+\subsection{Graph Representation}
+
+Graf (\textit{graph}) adalah struktur data yang merepresentasikan hubungan antar entitas, didefinisikan sebagai pasangan himpunan \textit{G} = (\textit{V}, \textit{E}), dengan \textit{V} merupakan himpunan simpul (\textit{node} atau \textit{vertex}) yang merepresentasikan entitas, dan \textit{E} merupakan himpunan sisi (\textit{edge}) yang merepresentasikan hubungan atau interaksi antar simpul~\cite{kipf2017}. Sisi pada graf dapat bersifat berarah (\textit{directed}), yaitu menunjukkan arah hubungan dari satu simpul ke simpul lain, atau tidak berarah (\textit{undirected}) jika hubungan bersifat simetris. Selain itu, sisi dapat diberi bobot (\textit{weighted edge}) untuk merepresentasikan kekuatan atau frekuensi suatu hubungan, misalnya jumlah pengulangan suatu transisi. Representasi graf umum digunakan untuk memodelkan data yang secara alami memiliki struktur relasional, seperti jaringan sosial, struktur molekul, maupun urutan kejadian dalam suatu proses~\cite{kipf2017}.
+
+\subsection{Graph Neural Network}
+
+\textit{Graph Neural Network} (GNN) adalah kelas arsitektur pembelajaran mesin yang dirancang untuk memproses data berstruktur graf secara langsung, dengan tujuan menghasilkan representasi vektor (\textit{embedding}) yang merangkum informasi fitur maupun struktur topologis dari graf tersebut~\cite{scarselli2009}. Konsep dasar GNN pertama kali diperkenalkan oleh Gori et al. dan Scarselli et al., namun baru berkembang pesat antara tahun 2016 hingga 2019 seiring munculnya sejumlah arsitektur yang membuat GNN lebih efisien dan akurat, seperti \textit{Graph Convolutional Network} (GCN), \textit{GraphSAGE}, \textit{Graph Attention Network} (GAT), dan \textit{Graph Isomorphism Network} (GIN)~\cite{scarselli2009}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=7.5cm]{notasi-gnn.jpg}
+\caption{Notasi pada Graph Neural Network}
+\label{fig:notasi-gnn}
+\end{figure}
+
+Hampir seluruh arsitektur GNN modern mengikuti satu kerangka kerja yang sama, yaitu \textit{message passing}, yang diformalkan oleh Gilmer et al.~\cite{gilmer2017}. Dalam kerangka ini, setiap simpul memulai dengan vektor fitur awal, kemudian pada setiap lapisan (\textit{layer}) melakukan tiga tahap operasi:
+
+\begin{itemize}[leftmargin=*]
+  \item Pengumpulan pesan (\textit{message}), setiap simpul mengumpulkan informasi dari simpul-simpul tetangganya;
+  \item Agregasi (\textit{aggregation}), pesan-pesan tersebut digabungkan menggunakan fungsi yang bersifat \textit{permutation-invariant} seperti penjumlahan, rata-rata, atau nilai maksimum
+  \item Pembaruan (\textit{update}), representasi simpul diperbarui berdasarkan hasil agregasi yang digabungkan dengan representasi sebelumnya~\cite{gilmer2017}. Proses ini dapat diulang dalam beberapa lapisan untuk menangkap informasi dari tetangga yang lebih jauh secara topologis, semakin banyak lapisan, semakin luas jangkauan tetangga (\textit{multi-hop neighborhood}) yang tercakup dalam representasi akhir suatu simpul.
+\end{itemize}
+
+Berbagai varian GNN pada dasarnya berbeda dalam cara merumuskan fungsi agregasi pesan tersebut. \textit{Graph Convolutional Network} (GCN), yang diperkenalkan oleh Kipf dan Welling~\cite{holmqvist2011}, mengagregasi pesan dari tetangga menggunakan rata-rata terbobot berdasarkan derajat simpul (\textit{degree-normalized sum})~\cite{velickovic2018}. Berbeda dengan GCN, \textit{Graph Attention Network} (GAT) memperkenalkan mekanisme atensi (\textit{attention}) yang memungkinkan bobot tiap tetangga dipelajari secara adaptif, alih-alih ditentukan semata oleh struktur graf~\cite{velickovic2018}. Sementara itu, \textit{GraphSAGE} dirancang untuk lebih unggul secara induktif, artinya mampu menghasilkan representasi untuk simpul yang belum pernah terlihat sebelumnya, sehingga lebih fleksibel diterapkan pada graf yang terus bertambah/berbeda ukuran~\cite{hamilton2017}.
+
+Representasi akhir tiap simpul yang dihasilkan setelah beberapa lapisan pemrosesan dapat digabungkan (\textit{readout}) menjadi satu representasi vektor untuk keseluruhan graf, umumnya melalui fungsi rata-rata dari seluruh embedding simpul. Representasi graf inilah yang kemudian dapat diposisikan dalam ruang \textit{embedding} untuk keperluan analisis kemiripan, klasifikasi, maupun visualisasi hubungan antar graf~\cite{holmqvist2011}.
+
+\section{PENELITIAN TERKAIT}
+
+Peneltian sebelumnya, Cha, Ainooson, \& Kunda(2018)~\cite{cha2018} mengembangkan sistem analisis video overhead untuk mengukur perilaku peserta BDT. Sistem ini berhasil mengekstraksi informasi seperti waktu penyelesaian dan pola kesalahan langsung dari rekaman video.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=9.5cm]{cha-alur.jpeg}\\[6pt]
+\includegraphics[width=7.4cm]{cha-setup.jpeg}
+\caption{Experimental Setup dari penelitian Cha~\cite{cha2018}}
+\label{fig:cha-setup}
+\end{figure}
+
+Penelitian tersebut dikembangkan lebih lanjut dengan yang mengintegrasikan \textit{multimodal sensing} untuk memperkaya asesmen kognitif berbasis BDT, menggabungkan data visual dengan modalitas tambahan guna meningkatkan kedalaman analisis dibanding pendekatan video tunggal~\cite{cha2020}.
+
+Dunn, Qiao, Johnson, \& Kunda (2021)~\cite{dunn2021} melakukan tinjauan literatur sistematis dan mengidentifikasi 25 variabel independen maupun dependen yang telah diteliti pada BDT di berbagai studi, termasuk variabel terkait gaze (\textit{gaze location}, \textit{frequency of consulting the pattern}) dan variabel terkait aksi motorik (\textit{block rotations in hand}, \textit{orientation of selected blocks}). Tinjauan ini menegaskan bahwa variabel-variabel tersebut umumnya diteliti secara terpisah tanpa kerangka kerja pemersatu.
+
+Shigenaga \& Nagamune (2022)~\cite{shigenaga2022} mereproduksi Kohs Block Design Test dalam ruang \textit{Virtual Reality} (VR), dengan mengukur gerakan mata dan tangan tiga subjek secara simultan pada versi fisik maupun versi VR. Hasil penelitian menunjukkan bahwa gerakan mata dan tangan berlangsung dengan konsistensi tinggi, mengindikasikan bahwa subjek melakukan gerakan menggenggam dan menatap secara bersamaan, meskipun gerakan menggenggam pada VR masih sulit direalisasikan secara natural.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=9.1cm]{vr-bdt.png}
+\caption{Virtual Reality BDT oleh Shigenaga-Nagamuna~\cite{shigenaga2022}}
+\label{fig:vr-bdt}
+\end{figure}
+
+Besari, Saputra, Obo, Kurnianingsih, \& Kubota (2024)~\cite{besari2024sii} mengembangkan kerangka kerja \textit{Multiscopic Cyber-Physical-Social System} (CPSS) yang mengintegrasikan sensor fisik force sensor dan sensor rotasi tertanam pada balok dengan sistem visi \textit{overhead}, kemudian merepresentasikan pergerakan rotasi balok tersebut ke dalam struktur graf yang diproses menggunakan \textit{Graph Convolutional Network} (GCN). Sistem ini berhasil mengukur variabel fisik dan kognitif secara kuantitatif dari delapan skenario BDT WAIS-IV.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=11.5cm]{besari-setup.jpeg}
+\caption{Experimental Setup dari penelitian Besari~\cite{besari2024sii}}
+\label{fig:besari-setup}
+\end{figure}
+
+Penelitian tersebut kemudian dikembangkan lebih lanjut oleh Besari, Saputra, Ardilla, Song, Wang, Obo, Yamamoto, \& Kubota (2024)~\cite{besari2024iros} melalui pendekatan \textit{embodied integration}, yang meningkatkan akurasi evaluasi fisik-kognitif secara simultan dibandingkan kerangka kerja sebelumnya.
+
+Sejalan dengan itu, McKee, Rothschild, Young, \& Uttal (2024)~\cite{mckee2024} memberikan tinjauan metodologis komprehensif terhadap kemajuan teknologi \textit{eye-tracking}, \textit{embedded sensor system}, dan kecerdasan buatan dalam pengukuran BDT. Tinjauan ini secara eksplisit mengidentifikasi penggabungan data \textit{eye-tracking} dengan data sensor gerak tangan sebagai arah pengembangan yang belum banyak dieksplorasi, dengan merujuk pada penelitian Besari et al. (2023) sebagai titik awal yang menjanjikan.
+
+\begin{longtblr}[
+  caption={Ringkasan penelitian terkait},
+  label={tab:penelitian-terkait},
+]{colspec={X[7,l] X[17,l] X[26,l] X[24,l] X[26,l]}}
+    No & Peneliti \& Tahun & Metode & Temuan & Gap \\
+    1 & Cha (2018) & Mengembangkan kamera \textit{overhead} Kinect RGB-D \textit{computer vision} untuk deteksi tangan via SSD MobileNet, klasifikasi warna balok via RGB averaging/\allowbreak K-means/\allowbreak KNN dan mengekstraksi \textit{frame-level block placement} secara otomatis untuk mengklasifikasi strategi penempatan balok. & Mengidentifikasi pola strategi berbeda antar partisipan serta korelasi antara jumlah kesalahan dan durasi penyelesaian & Hanya menggunakan satu sumber sensor yaitu overhead camera yang dimana tidak melibatkan data \textit{gaze}/persepsi visual peserta. Representasi data berupa sekuens linear, bukan struktur graf relasional \\
+    2 & Cha (2020) & Menggabungkan kamera \textit{overhead} untuk deteksi penempatan balok, \textit{corneal imaging camera} untuk estimasi target gaze melalui CNN Inception-v3 dan model geometris elips secara sinkron. & Akurasi klasifikasi balok \textgreater{}95\% dan target \textit{gaze} \textasciitilde{}70\%. Data \textit{gaze} dan aksi berhasil divisualisasikan pada garis waktu yang sama. & Data persepsi dan aksi hanya disandingkan secara linear, belum direpresentasikan dalam satu struktur graf terpadu. \\
+    3 & Dunn (2021) & Tinjauan literatur sistematis atas 25 variabel independen dan dependen pada BDT & Variabel diteliti secara terpisah tanpa kerangka kerja pemersatu & Belum ada implementasi teknis menyarankan integrasi \textit{eye tracking} dan sensor gerak sebagai arah penelitian mendatang \\
+    4 & Shigenaga \& Nagamune (2022) & Kohs BDT direproduksi dalam ruang \textit{Virtual Reality}, dengan pengukuran simultan \textit{eye tracking} dan \textit{hand tracking} & Gerakan mata dan tangan menunjukkan konsistensi tinggi selama pengerjaan tugas & Platform bersifat virtual, data tidak direpresentasikan dalam struktur graf, skala sampel sangat kecil \\
+    5 & McKee (2024) & Tinjauan metodologis atas kemajuan teknologi BDT yaitu \textit{eye tracking}, sensor tertanam, kecerdasan buatan. & Mengidentifikasi integrasi \textit{eye tracking} dan sensor gerak sebagai celah penelitian yang belum banyak dieksplorasi & Bersifat tinjauan konseptual; belum ada implementasi teknis atas celah yang diidentifikasi. \\
+    6 & Besari (2024) & \textit{Multiscopic Cyber-Physical-Social System}: sensor fisik tertanam pada balok, representasi graf diproses menggunakan \textit{Graph Convolutional Network} (GCN) & Berhasil mengukur variabel fisik dan kognitif secara kuantitatif pada delapan skenario BDT WAIS-IV & Graf hanya dibangun dari data rotasi balok; tidak melibatkan data persepsi visual peserta \\
+    7 & Besari (2024) & Pengembangan lanjutan melalui pendekatan \textit{embodied integration} & Peningkatan akurasi evaluasi fisik-kognitif secara simultan & Fokus tetap pada sensor fisik dan visi \textit{overhead}; belum melibatkan \textit{eye tracking} \\
+\end{longtblr}
+
+Berdasarkan uraian di atas, dapat disimpulkan bahwa penelitian-penelitian terdahulu belum mempelajari hubungan antar-node lintas modalitas antara data \textit{eye tracking} berbasis layar dengan data rotasi balok menggunakan pendekatan \textit{Graph Neural Network}. Penelitian seperti Cha et al.~\cite{hamilton2017} memang telah menyandingkan data gaze dan data penempatan balok pada garis waktu yang sama, namun keduanya belum direpresentasikan sebagai dua graf yang dianalisis untuk mempelajari korespondensi antar-node secara langsung. Celah ini juga sejalan dengan arah pengembangan yang diidentifikasi oleh McKee et al. sebagai arah pengembangan BDT berbasis teknologi yang belum banyak dieksplorasi~\cite{mckee2024}. Proyek akhir ini diposisikan untuk mengisi celah tersebut, dengan membangun dua graf terpisah sesuai modalitasnya, kemudian mempelajari hubungan antar-node yang bersesuaian pada objek balok yang sama melalui pendekatan \textit{Cross-Modal Graph Neural Network}.

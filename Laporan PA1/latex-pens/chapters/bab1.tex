@@ -1,0 +1,76 @@
+% !TEX root = ../main_progres.tex
+\chapter{PENDAHULUAN}
+\label{bab:pendahuluan}
+
+\section{LATAR BELAKANG}
+
+Kemampuan kognitif berperan penting dalam cara manusia menerima informasi, memecahkan masalah, dan mengambil keputusan. Salah satu aspeknya adalah kemampuan visuospasial, yaitu kemampuan mengenali, menganalisis, dan memanipulasi bentuk serta hubungan ruang~\cite{visuospatial2019}. Dalam aktivitas yang melibatkan objek fisik, kemampuan ini bekerja bersama fungsi motorik sehingga asesmennya perlu memperhatikan hasil maupun proses pengerjaan tugas.
+
+Salah satu instrumen yang digunakan untuk mengukur kemampuan tersebut adalah \textit{Block Design Test} (BDT), yang diperkenalkan oleh Kohs~\cite{kohs1920} dan menjadi subtes dalam \textit{Wechsler Adult Intelligence Scale} (WAIS)~\cite{wechsler2008} serta \textit{Wechsler Intelligence Scale for Children} (WISC). Peserta diminta menyusun balok berwarna agar sesuai dengan pola target dalam batas waktu tertentu. Penilaian konvensional umumnya berfokus pada ketepatan susunan dan waktu penyelesaian. Akibatnya, dua peserta dengan hasil dan waktu yang sama dapat memperoleh penilaian serupa meskipun strategi pengerjaannya berbeda.
+
+Proses pengerjaan BDT dapat dijelaskan melalui \textit{Perception-Action Cycle}, yaitu aliran informasi yang berkelanjutan antara persepsi dan tindakan~\cite{fuster2004}. Peserta mengamati pola target, memutar atau memindahkan balok, lalu kembali mengamati pola untuk memeriksa hasilnya. Pergantian perhatian dan tindakan tersebut berlangsung cepat dan berulang sehingga urutan dan jeda waktunya sulit dicatat secara lengkap melalui pengamatan manual.
+
+Perkembangan teknologi sensor membuka peluang untuk merekam proses tersebut secara kuantitatif~\cite{mckee2024}. Cha et al.~\cite{cha2020} menyandingkan data pandangan dan penempatan balok pada satu garis waktu. Besari et al. memanfaatkan \textit{eye tracker} untuk mengamati perhatian visual, serta sensor pada balok untuk merepresentasikan rotasi dalam bentuk graf~\cite{besari2024sii}. Namun, pada penelitian-penelitian tersebut, hubungan temporal antara perhatian peserta terhadap soal dan rotasi balok yang mengikutinya belum dimodelkan secara eksplisit.
+
+Berdasarkan celah tersebut, proyek akhir ini mengembangkan sistem \textit{Perception-Action Cycle} terintegrasi pada BDT. Soal dan \textit{timer} ditampilkan pada monitor, sedangkan peserta menyusun balok fisik di atas meja. \textit{Eye tracker} berbasis layar merekam perhatian visual terhadap area soal dan \textit{timer}, sementara \textit{Inertial Measurement Unit} (IMU) pada setiap balok merekam rotasinya. Kedua data diakuisisi melalui program berbasis Python dengan acuan waktu yang sama, direpresentasikan sebagai graf persepsi dan graf aksi, kemudian dihubungkan berdasarkan urutan dan selisih waktunya menggunakan \textit{Graph Neural Network} (GNN).
+
+\section{PERMASALAHAN}
+
+Data pandangan dan data rotasi balok berasal dari dua perangkat dengan \textit{timestamp} yang berbeda. Tanpa acuan waktu yang sama, urutan waktu antara melihat soal dan memutar balok tidak dapat dihitung dengan benar. Data mentahnya juga berupa koordinat pandangan dan sudut orientasi sehingga perlu diubah ke bentuk yang menunjukkan bagian soal yang dilihat dan sisi balok yang menghadap ke atas. Setelah itu, kedua data masih harus dihubungkan berdasarkan urutan dan selisih waktunya.
+
+Berdasarkan deskripsi masalah tersebut, rumusan masalah yang akan diselesaikan dalam proyek akhir ini dapat dirinci ke dalam poin-poin berikut:
+
+\begin{enumerate}[label=\arabic*., leftmargin=*]
+  \item Bagaimana merancang sistem akuisisi data sensor \textit{eye tracker} dan sensor IMU berbasis Python secara sinkron selama pengerjaan BDT?
+  \item Bagaimana merepresentasikan data perhatian visual dan data rotasi balok ke dalam graf persepsi dan graf aksi?
+  \item Bagaimana memodelkan hubungan temporal antara graf persepsi dan graf aksi menggunakan \textit{Graph Neural Network} (GNN) untuk menghasilkan profil perilaku visuospasial-motorik peserta?
+\end{enumerate}
+
+\section{TUJUAN}
+
+Proyek akhir ini bertujuan mengembangkan sistem yang merekam proses pengerjaan BDT dan menghasilkan profil perilaku visuospasial-motorik peserta.
+
+\begin{enumerate}[label=\arabic*., leftmargin=*]
+  \item Membangun sistem akuisisi data berbasis Python yang merekam data \textit{eye tracker} dan IMU secara sinkron selama pengerjaan BDT.
+  \item Merancang representasi graf persepsi dari data perhatian visual dan graf aksi dari data rotasi balok.
+  \item Menerapkan pendekatan \textit{Graph Neural Network} (GNN) untuk memodelkan hubungan temporal antara graf persepsi dan graf aksi guna menghasilkan profil perilaku visuospasial-motorik peserta.
+\end{enumerate}
+
+\section{BATASAN MASALAH}
+
+Agar proyek tetap terfokus dan tujuannya tercapai, batasan masalah ditetapkan sebagai berikut:
+
+\begin{enumerate}[label=\arabic*., leftmargin=*]
+  \item Setiap balok BDT yang digunakan memiliki dua sisi merah, dua sisi putih, dan dua sisi diagonal merah-putih.
+  \item Data pandangan dibatasi pada area \textit{timer} dan empat bagian pola soal di monitor.
+  \item Hubungan antara pandangan dan rotasi balok dianalisis dari urutan dan selisih waktu kejadian.
+  \item Sistem tidak menghasilkan diagnosis dan skor inteligensi. Profil peserta tidak dibandingkan dengan skor BDT baku.
+\end{enumerate}
+
+\section{MANFAAT}
+
+Proyek akhir ini diharapkan memberikan kontribusi pada bidang psikologi, khususnya pada kajian kemampuan visuospasial-motorik, sebagai berikut:
+
+\begin{enumerate}[label=\arabic*., leftmargin=*]
+  \item Bagi penelitian psikologi, data \textit{eye tracker} dan IMU dari sistem ini dapat digunakan untuk mempelajari cara peserta mengerjakan BDT, yaitu pola pandangan terhadap soal, rotasi balok, serta urutan dan jeda waktu di antara keduanya.
+  \item Bagi lingkungan akademik, rancangan akuisisi data dan representasi graf dalam proyek akhir ini dapat menjadi referensi bagi penelitian lanjutan yang mengkaji kemampuan visuospasial-motorik pada tugas manipulasi objek.
+\end{enumerate}
+
+\section{SISTEMATIKA PENULISAN}
+
+\begin{description}[leftmargin=2.2cm, labelsep=0cm, itemsep=0.1cm]
+  \item[{\makebox[2.2cm][l]{\textbf{Bab 1}}}] \textbf{Pendahuluan}\\
+    Menjelaskan latar belakang proyek akhir, yang mencakup perkembangan penelitian BDT dan celah dari penelitian sebelumnya. Bab ini juga memuat permasalahan, tujuan, batasan masalah, manfaat, dan sistematika penulisan.
+
+  \item[{\makebox[2.2cm][l]{\textbf{Bab 2}}}] \textbf{Kajian Pustaka}\\
+    Teori-teori yang mendukung proyek akhir ini meliputi \textit{Block Design Test}, \textit{Perception-Action Cycle}, visuospasial-motorik, \textit{Eye Tracking}, \textit{Block Rotation} dan \textit{Graph Neural Network}. Selain itu, bab ini membahas penelitian terkait yang memiliki topik serupa dengan penelitian ini serta menjelaskan posisi dan kontribusi penelitian yang dilakukan.
+
+  \item[{\makebox[2.2cm][l]{\textbf{Bab 3}}}] \textbf{Desain Sistem}\\
+    Menjelaskan perancangan sistem yang terdiri atas \textit{screen-based eye tracker} pada monitor dan IMU yang tertanam pada setiap balok, akuisisi dan pemrosesan data, serta perancangan \textit{node} dan \textit{edge} pada graf persepsi dan graf aksi.
+
+  \item[{\makebox[2.2cm][l]{\textbf{Bab 4}}}] \textbf{Eksperimen dan Analisis}\\
+    Menjelaskan implementasi dan pengujian sistem yang telah dirancang, beserta analisis hasil pengujiannya.
+
+  \item[{\makebox[2.2cm][l]{\textbf{Bab 5}}}] \textbf{Penutup}\\
+    Memuat kesimpulan dan saran berdasarkan hasil analisis proyek akhir.
+\end{description}

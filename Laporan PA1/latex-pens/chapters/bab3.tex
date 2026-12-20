@@ -1,0 +1,441 @@
+% !TEX root = ../main_progres.tex
+\chapter{DESAIN SISTEM}
+\label{bab:desain-sistem}
+
+\section{DESKRIPSI SOLUSI}
+
+Berdasarkan kajian pustaka pada Bab~\ref{bab:kajian-pustaka}, telah diidentifikasi bahwa hubungan antar-node lintas modalitas antara data persepsi visual (\textit{eye tracking}) dan data aksi motorik (\textit{block rotation}), yang masing-masing direpresentasikan sebagai graf terpisah dan dipelajari menggunakan pendekatan \textit{cross-modal Graph Neural Network}, belum diterapkan pada penelitian \textit{Block Design Test} sebelumnya. Sebagai solusi atas celah tersebut, proyek akhir ini mengembangkan sistem \textit{Perception-Action Cycle} terintegrasi untuk mendukung asesmen visuospasial-motorik pada pelaksanaan BDT dengan konfigurasi empat balok, yang setiap balok terdiri atas dua sisi berwarna putih, dua sisi berwarna merah, dan dua sisi bermotif diagonal merah-putih. Rincian arsitektur dan tahapan kerja sistem diuraikan pada sub-bab Perancangan Sistem berikut.
+
+\section{PERANCANGAN SISTEM}
+
+\subsection{Desain Sistem}
+
+Rancangan sistem \textit{Perception-Action Cycle} yang diusulkan digambarkan secara ringkas melalui \textit{Experimental Setup} pada Gambar~\ref{fig:experimental-setup} dan diagram alur sistem pada Gambar~\ref{fig:desain-sistem}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=12.9cm]{experimental-setup.jpeg}
+\caption{Experimental Setup}
+\label{fig:experimental-setup}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=11.1cm]{desain-sistem.jpeg}
+\caption{Desain Sistem}
+\label{fig:desain-sistem}
+\end{figure}
+
+Gambar~\ref{fig:experimental-setup} menunjukkan \textit{Experimental Setup} untuk proyek ini meliputi \textit{Eye Tracker}, balok dengan IMU tertanam, monitor untuk menampilkan soal atau target design dan proyektor untuk menampilkan bidang workspace dari \textit{eye tracker} yang juga akan menampilkan \textit{eye gaze} dari peserta terhadap masing-masing balok. Data dari masing-masing sensor akan diekstrak menggunakan UNITY. Tampilan bidang workspace dapat diedit menggunakan \textit{software} tersebut dan tampilan 3D dari masing-masing balok. Data \textit{eye tracking} dan data \textit{block rotation} akan dimodelkan dalam \textit{Graph Representation} untuk dicari hubungan antar node dari graf \textit{eye tracking} dan graf \textit{block rotation}.
+
+Sebagaimana diilustrasikan pada Gambar~\ref{fig:desain-sistem}, sistem ini bekerja melalui tiga tahapan utama. Pertama, tahap akuisisi data (\textit{input}), di mana persepsi visual peserta direkam menggunakan \textit{screen-based eye tracker} (Tobii Eye Tracker 5), sementara data aksi motorik direkam melalui sensor IMU (M5StickC Plus 2) yang tertanam pada setiap balok. Kedua data sensor ini diakuisisi secara sinkron dalam satu \textit{platform} Unity, sehingga tidak memerlukan proses penyelarasan waktu secara manual pascaakuisisi sebagaimana ditemukan pada penelitian terdahulu.
+
+Kedua, tahap pemodelan data (\textit{process}), di mana data persepsi visual dan data aksi motorik masing-masing direpresentasikan ke dalam dua graf yang terpisah sesuai konteks modalitasnya. Graf \textit{eye tracking} dibentuk dengan setiap node merepresentasikan durasi tatapan peserta pada area balok tertentu (Balok A, B, C, atau D) sesuai pembagian kuadran pada bidang \textit{workspace}, sedangkan graf \textit{block rotation} dibentuk dengan setiap node merepresentasikan status rotasi pada balok yang bersesuaian, hasil reduksi dari node-node atribut sisi balok (misalnya node A1 hingga A6 untuk Balok A). Kedua graf ini kemudian diproses menggunakan pendekatan \textit{Graph Neural Network} untuk mempelajari hubungan antar-node yang bersesuaian pada balok yang sama di antara kedua graf tersebut (\textit{cross-modal node relationship}), menghasilkan representasi \textit{embedding} yang merangkum keterkaitan antara persepsi visual dan aksi rotasi peserta terhadap setiap balok selama pengerjaan BDT.
+
+Ketiga, tahap transformasi dan penyajian hasil (\textit{output}), di mana fitur-fitur dari representasi \textit{embedding} tersebut ditransformasikan menjadi metrik indikator perilaku visuospasial-motorik yang bersifat deskriptif-kuantitatif.
+
+\subsection{Akuisisi Data Sensor Eye Tracker dan IMU}
+
+\subsubsection{Eye Tracker}
+
+Proyek ini menggunakan perangkat Tobii Eye Tracker 5 merekam pergerakan mata peserta terhadap bidang layar atau screen-based menggunakan Tobii Pro SDK yang diintegrasikan ke dalam platform Unity. Perangkat ini menghasilkan data mentah berupa koordinat titik pandang atau \textit{gaze point} pada bidang layar. Koordinat mentah tersebut kemudian diolah lebih lanjut di dalam Unity untuk memetakannya ke label kuadran sebagai \textit{Area of Interest} (AOI) yang telah didefinisikan sesuai posisi Balok A, B, C, dan D pada bidang \textit{workspace}, sehingga diperoleh informasi balok mana yang sedang menjadi fokus pandangan peserta pada suatu waktu.
+
+\begin{table}[H]
+  \centering
+  \caption{Tabel data eye tracking}
+  \label{tab:3-1}
+  \begin{tblr}{colspec={X[8,l] X[28,l] X[46,l] X[18,l]}}
+    No & Jenis data & Deskripsi & Satuan \\
+    1 & Timestamp & Waktu perekaman data pada setiap frame & Milidetik \\
+    2 & Gazepoint(X,Y) & Koordinat titik pandang mata pada bidang layar & pixel \\
+    3 & Label AOI(Kuadran A, B, C, D) & Label untuk masing-masing letak balok & \\
+    4 & Durasi Fiksasi & Lama waktu mata berhenti pada satu label AOI tertentu & Milidetik \\
+  \end{tblr}
+\end{table}
+
+\subsubsection{Block IMU}
+
+Sensor IMU M5StickC Plus 2 merekam orientasi balok dalam ruang tiga dimensi melalui kombinasi akselerometer dan giroskop internal, menghasilkan data mentah berupa nilai \textit{roll}, \textit{pitch}, dan \textit{yaw} pada setiap \textit{frame} perekaman. Data ini kemudian diolah untuk mengidentifikasi sisi balok mana (putih, merah, atau diagonal) yang sedang menghadap ke atas pada suatu waktu, serta perubahan orientasi (rotasi) yang terjadi dari waktu ke waktu.
+
+\begin{table}[H]
+  \centering
+  \caption{Tabel data IMU}
+  \label{tab:3-2}
+  \begin{tblr}{colspec={X[8,l] X[20,l] X[72,l]}}
+    No & Jenis data & Deskripsi \\
+    1 & Pitch & Sudut kemiringan balok terhadap sumbu horizontal, digunakan untuk memantau orientasi vertikal \\
+    2 & Roll & Sudut rotasi balok pada sumbu tersebut, digunakan untuk membedakan kelompok orientasi diagonal dan horizontal \\
+    3 & Yaw & Sudut rotasi balok yang menentukan perpindahan orientasi pada kondisi non-singular (bukan saat \textit{gimbal lock}) \\
+    4 & Pattern ID & Identitas pola/sisi balok (\textit{block\_id}) hasil pemetaan \textit{state machine} firmware terhadap orientasi yang terbaca \\
+  \end{tblr}
+\end{table}
+
+\subsection{Perancangan Graph Representation dari Eye Tracking dan Block Rotation}
+
+\textit{Graph Representation} yang diusulkan terdiri atas tiga komponen utama, yaitu \textit{Eye Tracking Graph}, \textit{Block Rotation Graph}, dan \textit{Cross-modal Relation}. \textit{Eye Tracking Graph} merepresentasikan perhatian visual peserta terhadap target maupun balok penyusun\textit{. Block Rotation Graph} merepresentasikan perubahan orientasi setiap balok selama proses manipulasi. Selanjutnya, kedua graf dihubungkan melalui \textit{Cross-modal Relation} yang merepresentasikan keterkaitan antara proses persepsi dan tindakan berdasarkan identitas balok serta hubungan temporal.
+
+\subsubsection{Eye Tracking Graph}
+
+\textit{Eye Tracking Graph} digunakan untuk merepresentasikan pola perhatian visual peserta selama menyelesaikan BDT. Sebelum membentuk graf, koordinat hasil eye tracker dipetakan terlebih dahulu ke dalam beberapa \textit{Area of Interest} (AOI) yang telah ditentukan pada \textit{experimental setup}. Area kerja dibagi menjadi empat \textit{Area of Interest (AOI)} yang masing-masing merepresentasikan posisi balok A, B, C, dan D.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=9.6cm]{pembagian-aoi.jpeg}
+\caption{Pembagian bidang Area of Interest untuk masing-masing balok}
+\label{fig:pembagian-aoi}
+\end{figure}
+
+\textit{Eye Tracking Graph} didefinisikan sebagai:
+
+\begin{equation}
+  G_{E}=(V_{E},E_{E})
+  \label{eq:3-1}
+\end{equation}
+
+Dengan:
+
+\begin{equation}
+  V_{E}=\{S,A,B,C,D\}
+  \label{eq:3-2}
+\end{equation}
+
+Dimana:
+
+\begin{itemize}[leftmargin=*]
+  \item \textit{A:} AOI balok A
+  \item \textit{B:} AOI balok B
+  \item \textit{C:} AOI balok C
+  \item \textit{D:} AOI balok D
+  \item \textit{S:} node inferensi yang merepresentasikan aktivitas melihat pola target
+\end{itemize}
+
+Node A, B, C, dan D diperoleh melalui pemetaan koordinat \textit{gaze} terhadap masing-masing AOI pada area kerja. Sementara itu, node \textit{S} tidak diperoleh secara langsung dari hasil pengukuran \textit{eye tracker}, melainkan melalui proses inferensi berdasarkan rancangan experimental setup. Hal ini disebabkan karena \textit{eye tracker} hanya digunakan untuk mengamati area kerja, sedangkan pola target ditampilkan pada monitor yang berada di luar area pelacakan. Oleh karena itu, proyek ini menggunakan asumsi bahwa apabila koordinat \textit{gaze} berada di luar seluruh AOI balok, maka perhatian visual peserta diasumsikan sedang mengarah pada pola target.
+
+Fungsi pemetaan \textit{gaze} terhadap \textit{node} dapat dinyatakan sebagai:
+
+\begin{equation}
+  M(g(t))=\begin{cases}A, & g(t)\in \text{AOI}_{A} \\ B, & g(t)\in \text{AOI}_{B} \\ C, & g(t)\in \text{AOI}_{C} \\ D, & g(t)\in \text{AOI}_{D} \\ S, & g(t)\notin (\text{AOI}_{A}\cup \text{AOI}_{B}\cup \text{AOI}_{C}\cup \text{AOI}_{D})\end{cases}
+  \label{eq:3-3}
+\end{equation}
+
+Dengan:
+
+\begin{itemize}[leftmargin=*]
+  \item \(g(t)\): koordinat \textit{gaze} pada waktu \(t_{i}\)
+  \item \(\text{AOI}_{A}\), \(\text{AOI}_{B}\), \(\text{AOI}_{C}\) dan \(\text{AOI}_{D}\) adalah batas area masing-masing balok
+\end{itemize}
+
+Atribut \textit{node} pada \textit{Eye Tracking} ditunjukkan pada Tabel~\ref{tab:3-3} berikut:
+
+\begin{table}[H]
+  \centering
+  \caption{Atribut node pada \textit{Eye Tracking Graph}}
+  \label{tab:3-3}
+  \begin{tblr}{colspec={X[32,l] X[68,l]}}
+    Atribut & Keterangan \\
+    Total \textit{Fixation Duration} & Total durasi tatapan pada node \\
+    \textit{Fixation Count} & Jumlah \textit{fixation} pada node \\
+    \textit{Visit Count} & Jumlah kunjungan ke node \\
+    \textit{Entry Time} & Waktu pertama memasuki node \\
+    \textit{Exit Time} & Waktu terakhir meninggalkan node \\
+  \end{tblr}
+\end{table}
+
+Atribut edge pada graf ini ditunjukkan pada Tabel~\ref{tab:3-4} berikut
+
+\begin{table}[H]
+  \centering
+  \caption{Atribut edge pada \textit{Eye Tracking Graph}}
+  \label{tab:3-4}
+  \begin{tblr}{colspec={X[32,l] X[68,l]}}
+    Atribut & Keterangan \\
+    \textit{Transition Count} & Jumlah transisi \\
+    \textit{Transition Duration} & Durasi perpindahan \\
+    \textit{Timestamp} & Waktu terjadinya transisi \\
+  \end{tblr}
+\end{table}
+
+\subsubsection{Block Rotation}
+
+, Pada proyek ini setiap balok memiliki enam sisi yang masing-masing diberi label numerik 1 hingga 6 sesuai dengan konvensi pelabelan yang ditunjukkan pada Gambar~\rujukankosong{}. Pelabelan tersebut berfungsi sebagai identitas setiap sisi balok dan digunakan sebagai acuan dalam mengidentifikasi orientasi balok berdasarkan data sensor IMU. Oleh karena itu, notasi \(A_{3}\) menunjukkan bahwa balok A berada pada orientasi dengan sisi berlabel 3 menghadap ke atas.
+
+\textit{Block Rotation Graph} didefiniskan sebagai:
+
+\begin{equation}
+  G_{R}=(V_{R},E_{R})
+  \label{eq:3-4}
+\end{equation}
+
+Dengan himpunan node:
+
+\begin{equation}
+  V_{R}=\{A_{1},\dots ,A_{6},B_{1},\dots ,B_{6},C_{1},\dots ,C_{6},D_{1},\dots ,D_{6}\}
+  \label{eq:3-5}
+\end{equation}
+
+\begin{itemize}[leftmargin=*]
+  \item \(A_{i}\) menyatakan balok A pada orientasi ketika sisi berlabel \textit{i} menghadap ke atas
+  \item \(B_{i}\) menyatakan balok B pada orientasi ketika sisi berlabel \textit{i} menghadap ke atas
+  \item \(C_{i}\) menyatakan balok C pada orientasi ketika sisi berlabel \textit{i} menghadap ke atas
+  \item \(D_{i}\) menyatakan balok D pada orientasi ketika sisi berlabel \textit{i} menghadap ke atas
+\end{itemize}
+
+Atribut node pada graf ini ditunjukkan pada Tabel~\ref{tab:3-5} berikut:
+
+\begin{table}[H]
+  \centering
+  \caption{Atribut node pada \textit{Block Rotation Graph}}
+  \label{tab:3-5}
+  \begin{tblr}{colspec={X[32,l] X[68,l]}}
+    Atribut & Keterangan \\
+    \textit{Block ID} & Identitas balok (A, B, C, atau D) \\
+    \textit{Surface Label} & Label sisi balok (1--6) \\
+    \textit{Surface Pattern} & Pola warna pada sisi balok (merah, putih, diagonal merah-putih) \\
+    \textit{Quaternion} & Representasi orientasi hasil pembacaan sensor IMU \\
+  \end{tblr}
+\end{table}
+
+Atribut edge pada graf ini ditunjukkan pada Tabel~\ref{tab:3-6} berikut:
+
+\begin{table}[H]
+  \centering
+  \caption{Atribut edge pada \textit{Block Rotation Graph}}
+  \label{tab:3-6}
+  \begin{tblr}{colspec={X[32,l] X[68,l]}}
+    Atribut & Keterangan \\
+    \textit{Rotation Duration} & Durasi perubahan orientasi \\
+    \textit{Timestamp} & Waktu terjadinya perubahan orientasi \\
+    \textit{Rotation Count} & Jumlah transisi orientasi \\
+    \textit{Angular Velocity} & Kecepatan sudut selama rotasi (jika tersedia dari IMU) \\
+  \end{tblr}
+\end{table}
+
+\subsubsection{Cross Modal Relation}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=5.4cm]{cross-modal.jpeg}
+\caption{Cross-modal dari dua graph yang terpisah}
+\label{fig:cross-modal}
+\end{figure}
+
+Relasi ini bertujuan untuk mengintegrasikan informasi persepsi visual yang diperoleh dari \textit{Eye Tracking Graph} dengan informasi manipulasi balok yang diperoleh dari \textit{Block Rotation Graph}. Dengan demikian, kedua modalitas tidak lagi dipandang sebagai dua himpunan data yang terpisah, melainkan sebagai satu representasi terpadu yang menggambarkan \textit{Perception--Action Cycle} selama peserta menyelesaikan BDT.
+
+Pembentukan relasi lintas modalitas dilakukan berdasarkan dua aturan utama, yaitu identitas balok dan konsistensi temporal.
+
+\begin{enumerate}[label=\alph*), leftmargin=*, series=daftar17]
+  \item Konsistensi Identitas Balok
+\end{enumerate}
+
+Relasi hanya dapat dibentuk apabila node pada Eye Tracking Graph dan Block Rotation Graph merepresentasikan balok yang sama.
+
+\begin{equation}
+  \text{block}(v)=\text{block}(u)
+  \label{eq:3-6}
+\end{equation}
+
+Yang dimana:
+
+\begin{itemize}[leftmargin=*]
+  \item \(v\) adalah node pada Eye Tracking Graph
+  \item \(u\) adalah node pada Block Rotation Graph
+\end{itemize}
+
+\begin{enumerate}[label=\alph*), leftmargin=*, resume=daftar17]
+  \item Konsistensi Temporal
+\end{enumerate}
+
+Dalam kerangka Perception-Action Cycle, manipulasi balok diasumsikan terjadi setelah peserta mengamati balok tersebut.
+
+Misalkan:
+
+\begin{itemize}[leftmargin=*]
+  \item \(t_{g}\) adalah waktu gaze pada balok
+  \item \(t_{r}\) adalah waktu perubahan orientasi balok
+\end{itemize}
+
+Maka hubungan lintas modalitas dibentuk apabila
+
+\begin{equation}
+  0\le t_{r}-t_{g}\le \Delta _{t}
+  \label{eq:3-7}
+\end{equation}
+
+\(\Delta _{t}\) adalah batas maksimum jeda waktu yang masih dianggaps sebagai satu siklus persepsi-aksi. Aturan ini memastikan bahwa perubahan orientasi balok merupakan respons terhadap perhatian visual.
+
+Berdasarkan kedua aturan tersebut, edge lintas modalitas dapat didefinisikan sebagai:
+
+\begin{equation}
+  E_{C}=\{(v,u)\mid \text{block}(v)=\text{block}(u),0\le t_{r}-t_{g}\le \Delta _{t}\}
+  \label{eq:3-8}
+\end{equation}
+
+Selanjutnya, Cross-modal Graph dapat dinyatakan sebagai:
+
+\begin{equation}
+  G_{C}=(V_{C},E_{C})
+  \label{eq:3-9}
+\end{equation}
+
+Dengan
+
+\begin{equation}
+  V_{C}=V_{E}\cup V_{R}
+  \label{eq:3-10}
+\end{equation}
+
+Yang merupakan gabungan seluruh node pada Eye tracking graph dan Block Rotation Graph. Setiap edge lintas modalitas dapat menyimpan atribut sebagai berikut
+
+\begin{table}[H]
+  \centering
+  \caption{Atribut edge pada \textit{Cross-modal Graph}}
+  \label{tab:3-7}
+  \begin{tblr}{colspec={X[32,l] X[68,l]}}
+    Atribut & Keterangan \\
+    \textit{Block ID} & Identitas balok yang menghubungkan kedua graf \\
+    \textit{Gaze Timestamp} & Waktu aktivitas \textit{gaze} \\
+    \textit{Rotation Timestamp} & Waktu perubahan orientasi \\
+    \textit{Time Delay} & Selisih waktu antara \textit{gaze} dan rotasi \\
+  \end{tblr}
+\end{table}
+
+\subsection{Pengolahan Data Relasi dari Eye Tracking dan Block Rotation dengan GNN}
+
+Setelah \textit{Eye Tracking Graph (}\(G_{E}\)\textit{)}, \textit{Block Rotation Graph(}\(G_{R}\)\textit{)}, dan \textit{Cross-Modal Relation (}\(G_{C}\)\textit{)} terbentuk, tahap selanjutnya adalah memproses ketiga struktur tersebut menggunakan pendekatan \textit{Graph Neural Network} untuk menghasilkan representasi \textit{embedding} yang merangkum hubungan persepsi dan aksi pada setiap balok. Pemrosesan \(G_{C}\) menggunakan pendekatan \textit{Relational Graph Convolutional Network.}
+
+\begin{enumerate}[label=\alph*), leftmargin=*, series=daftar20]
+  \item Massage Passing per Tipe Relasi
+\end{enumerate}
+
+Mengacu pada pendekatan RGCN\textit{,} pembaruan representasi setiap simpul \textit{v} pada lapisan ke\textit{-k} dirumuskan sebagai berikut.
+
+\begin{equation}
+  h_{v}^{(k)}=\sigma \left(W_{0}^{(k)}h_{v}^{(k-1)}+\sum_{r\in R} \sum_{u\in N_{r}(v)} \frac{1}{\left|N_{r}(v)\right|}W_{r}^{(k)}h_{u}^{(k-1)}\right)
+  \label{eq:3-11}
+\end{equation}
+
+Yang dimana:
+
+\begin{itemize}[leftmargin=*]
+  \item \(R=\{\text{saccade}, \text{rotasi}, \text{lintas modalitas}\}\) merupakan himpunan tipe relasi pada \(G_{C}\)
+  \item \(N_{r}(v)\) merupakan himpunan tetangga node \textit{v} yang terhubung melalui relasi bertipe \(r\)
+  \item \(W_{r}^{(k)}\) merupakan bobot khusus untuk tipe relasi \(r\) pada lapisan \(k\)
+  \item \(W_{0}^{(k)}\) merupakan matriks bobot self-loop untuk mempertahankan informasi node itu sendiri.
+\end{itemize}
+
+Formulasi tersebut memastikan bahwa kontribusi informasi dari tetangga sejenis modalitas, misalnya antarsimpul AOI melalui sisi \textit{saccade}, diperlakukan berbeda dari kontribusi tetangga lintas modalitas melalui sisi \textit{cross-modal}, sesuai dengan bobot \(W_{r}\) masing-masing.
+
+\begin{enumerate}[label=\alph*), leftmargin=*, resume=daftar20]
+  \item Pembentukan Embedding per Balok
+\end{enumerate}
+
+Setelah \textit{K} lapisan message passing, representasi akhir simpul aksi \(A_{i}\)(Block Rotation) dan node persepsi \textit{A} (Eye Tracking) yang terhubung melalui sisi lintas modalitas pada balok A telah saling memperkaya informasi satu sama lain. \textit{Embedding} gabungan untuk setiap balok diperoleh melalui fungsi pembacaan (\textit{readout}) berupa nilai rata-rata antara embedding simpul persepsi dan simpul aksi yang bersesuaian.
+
+\begin{equation}
+  z_{\text{Balok}}=\frac{1}{2}(h_{A}^{(K)}+h_{A_{i}}^{(K)})
+  \label{eq:3-12}
+\end{equation}
+
+Yang dimana:
+
+\begin{itemize}[leftmargin=*]
+  \item \(h_{A}^{(K)}\) merupakan embedding node Eye Tracking pada balok A
+  \item \(h_{A_{i}}^{(K)}\) merupakan embedding node Block rotation pada orientasi aktif balok A
+\end{itemize}
+
+\begin{enumerate}[label=\alph*), leftmargin=*, resume=daftar20]
+  \item Embedding graf secara keseluruhan
+\end{enumerate}
+
+Embedding setiap balok kemudian digabungkan menggunakan fungsi rata-rata yang sama sehingga diperoleh satu representasi graf keseluruhan yang menggambarkan performa peserta pada satu sesi BDT.
+
+\begin{equation}
+  Z=\frac{1}{4}(z_{\text{Balok},A}+z_{\text{Balok},B}+z_{\text{Balok},C}+z_{\text{Balok},D})
+  \label{eq:3-13}
+\end{equation}
+
+Representasi \textit{Z} tersebut selanjutnya digunakan pada tahap Penghitungan Nilai Asesmen Visuospasial-Motorik, melalui pendekatan \textit{distance-to-key} berbasis jarak Euclidean antara embedding jawaban peserta dan embedding kunci atau pola target, mengacu pada pendekatan yang diterapkan pada penelitian terdahulu~\cite{besari2024sii}.
+
+\subsection{Penghitungan Penilaian Visuospasial-Motorik}
+
+Tahap akhir dari rangkaian pemrosesan sistem ini adalah mentransformasikan representasi \textit{embedding Z} yang telah diperoleh menjadi metrik indikator perilaku visuospasial-motorik yang bersifat deskriptif dan kuantitatif.
+
+\begin{enumerate}[label=\alph*), leftmargin=*, series=daftar23]
+  \item Pembentukan \textit{Embedding} Kunci
+\end{enumerate}
+
+Selain \textit{embedding} jawaban peserta (Z), sistem juga membentuk embedding kunci (\(Z_{\text{key}}\)) yang merepresentasikan pola penyelesaian ideal untuk setiap desain target BDT. \textit{Embedding} kunci ini diperoleh melalui prosedur yang sama seperti pembentukan Z, yaitu dengan menyusun graf persepsi dan graf aksi berdasarkan urutan penyelesaian yang paling efisien terhadap suatu desain target, kemudian memprosesnya melalui tahapan \textit{message passing} dan \textit{readout} yang telah diuraikan sebelumnya, mengacu pada pendekatan pembentukan \textit{key-graph} yang diterapkan pada penelitian terdahulu~\cite{besari2024sii}.
+
+\begin{enumerate}[label=\alph*), leftmargin=*, resume=daftar23]
+  \item Perhitungan Jarak Euclidean
+\end{enumerate}
+
+Kedekatan antara embedding jawaban peserta dan embedding kunci dihitung menggunakan jarak Euclidean, yang dirumuskan sebagai berikut.
+
+\begin{equation}
+  d(Z,Z_{\text{key}})=\sqrt{\sum_{i=1}^{n} (Z_{i}-Z_{\text{key},i})^{2}}
+  \label{eq:3-14}
+\end{equation}
+
+\begin{itemize}[leftmargin=*]
+  \item \(Z\) merupakan \textit{Graph embedding} peserta yang diperoleh dari \textit{Integrated Graph}
+  \item \(Z_{\text{key}}\) merupakan \textit{Graph key embedding} yang merepresentasikan penyelesaian ideal atau referensi
+  \item \(Z_{i}\) merupakan komponen ke-\textit{i} dari \textit{embedding} peserta
+  \item \(Z_{\text{key},i}\) merupakan Komponen ke-\textit{i} dari \textit{key embedding}
+  \item \(n\) merupakan dimensi vektor \textit{embedding}
+  \item \(d(Z,Z_{\text{key}})\) merupakan Jarak Euclidean antara \textit{embedding} peserta dan \textit{key embedding}
+\end{itemize}
+
+\begin{enumerate}[label=\alph*), leftmargin=*, resume=daftar23]
+  \item Transformasi menjadi indikator deskriptif
+\end{enumerate}
+
+Nilai jarak \(d(Z,Z_{\text{key}})\) selanjutnya dinormalisai ke dalam rentang tertentu untuk memudahkan interpretasi dan visualisasi. Beberapa indikator turunan yang dapat disajikan meliputi:
+
+\begin{table}[H]
+  \centering
+  \caption{Indikator perilaku visuospasial-motorik}
+  \label{tab:3-8}
+  \begin{tblr}{colspec={X[8,l] X[32,l] X[60,l]}}
+    No & Indikator & Deskripsi \\
+    1 & Jarak Embedding per Balok & Selisih antara embedding jawaban dan kunci pada tiap balok (A, B, C, D) \\
+    2 & Jarak Embedding Keseluruhan & Selisih antara embedding gabungan \(Z\) dan \(Z_{\text{key}}\) untuk satu sesi BDT \\
+    3 & Waktu Penyelesaian & Durasi total peserta menyelesaikan satu desain target \\
+    4 & Jumlah Transisi Persepsi-Aksi & Jumlah sisi lintas modalitas yang terbentuk selama satu sesi \\
+  \end{tblr}
+\end{table}
+
+\section{RENCANA PENGUJIAN}
+
+Pengujian sistem dilakukan menggunakan delapan pola desain \textit{Block Design Test} dengan tingkat kesulitan yang meningkat secara bertahap, sebagaimana ditunjukkan pada Gambar~\ref{fig:pola-target}. Kedelapan pola tersebut disusun dari kombinasi sisi solid (merah/putih) dan sisi diagonal merah-putih pada konfigurasi empat balok, dengan variasi berikut:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=7.7cm]{pola-target.png}
+\caption{Delapan pola target}
+\label{fig:pola-target}
+\end{figure}
+
+Setiap partisipan menyelesaikan kedelapan pola desain dengan urutan yang diacak antar-partisipan, guna menghindari \textit{practice effect}, yaitu peningkatan performa akibat pembelajaran dari pola-pola sebelumnya, bukan karena kemampuan visuospasial-motorik yang sesungguhnya~\cite{gilmer2017}. Pengacakan urutan ini konsisten dengan temuan Dunn et al. bahwa variasi urutan penyajian pola dapat membantu mengurangi \textit{within-test practice effect}~\cite{gilmer2017}. Selama sesi berlangsung, sistem merekam data \textit{eye tracking} dan data rotasi balok secara sinkron, sebagaimana dijelaskan pada sub-bab Akuisisi Data. Setiap penyelesaian satu pola dicatat sebagai satu sesi BDT.
+
+\section{RENCANA JADWAL}
+
+Berikut adalah perencanaan jadwal untuk proyek akhir ini:
+
+\begin{table}[H]
+\centering
+\caption{Rencana jadwal pengerjaan proyek akhir}
+\label{tab:3-9}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|l|*{13}{>{\centering\arraybackslash}p{0.45cm}|}}
+\hline
+\multirow{2}{*}{\textbf{Kegiatan}} & \multicolumn{13}{c|}{\textbf{Bulan}} \\ \cline{2-14}
+ & \cellcolor[HTML]{83CCEB}6 & \cellcolor[HTML]{83CCEB}7 & \cellcolor[HTML]{83CCEB}8 & \cellcolor[HTML]{83CCEB}9 & \cellcolor[HTML]{83CCEB}10 & \cellcolor[HTML]{83CCEB}11 & \cellcolor[HTML]{83CCEB}12 & \cellcolor[HTML]{83CCEB}1 & \cellcolor[HTML]{83CCEB}2 & \cellcolor[HTML]{83CCEB}3 & \cellcolor[HTML]{83CCEB}4 & \cellcolor[HTML]{83CCEB}5 & \cellcolor[HTML]{83CCEB}6 \\ \hline
+Studi Literatur & \cellcolor[HTML]{B5E6A2} & \cellcolor[HTML]{B5E6A2} & \cellcolor[HTML]{B5E6A2} & \cellcolor[HTML]{B5E6A2} & \cellcolor[HTML]{B5E6A2} &  &  &  &  &  &  &  &  \\ \hline
+Perancangan Sistem &  & \cellcolor[HTML]{F1A983} & \cellcolor[HTML]{F1A983} & \cellcolor[HTML]{F1A983} & \cellcolor[HTML]{F1A983} & \cellcolor[HTML]{F1A983} & \cellcolor[HTML]{F1A983} &  &  &  &  &  &  \\ \hline
+Pengumpulan Data &  &  & \cellcolor[HTML]{7030A0} & \cellcolor[HTML]{7030A0} & \cellcolor[HTML]{7030A0} & \cellcolor[HTML]{7030A0} & \cellcolor[HTML]{7030A0} & \cellcolor[HTML]{7030A0} & \cellcolor[HTML]{7030A0} &  &  &  &  \\ \hline
+Pengujian dan Analisa &  &  &  & \cellcolor[HTML]{FFFF66} & \cellcolor[HTML]{FFFF66} & \cellcolor[HTML]{FFFF66} & \cellcolor[HTML]{FFFF66} & \cellcolor[HTML]{FFFF66} & \cellcolor[HTML]{FFFF66} & \cellcolor[HTML]{FFFF66} & \cellcolor[HTML]{FFFF66} & \cellcolor[HTML]{FFFF66} &  \\ \hline
+Pembuatan Laporan &  &  &  &  &  &  & \cellcolor[HTML]{FF0000} & \cellcolor[HTML]{FF0000} & \cellcolor[HTML]{FF0000} & \cellcolor[HTML]{FF0000} & \cellcolor[HTML]{FF0000} & \cellcolor[HTML]{FF0000} & \cellcolor[HTML]{FF0000} \\ \hline
+\end{tabular}
+\end{table}
