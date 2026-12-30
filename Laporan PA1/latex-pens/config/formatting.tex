@@ -243,7 +243,9 @@
 \setlength{\intextsep}{12pt}
 \setlength{\textfloatsep}{12pt}
 
-\setlength{\bibsep}{3pt}
+\makeatletter
+\renewcommand{\@openbib@code}{\setlength{\itemsep}{3pt}\setlength{\parsep}{0pt}}
+\makeatother
 
 % ── Pemenggalan Kata & Baris Yatim/Janda ─────────────────────
 % Nonaktifkan hyphenation (kata tidak dipotong di akhir baris, mis.
