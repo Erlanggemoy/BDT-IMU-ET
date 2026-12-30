@@ -18,5 +18,7 @@ DLL/tobii_stream_engine.dll
 # Firmware blok IMU: SSID dan password Wi-Fi
 blok_bdt_cal2/arduino_secrets.h
 
-# Referensi laporan PA
+# Referensi laporan 
 Referensi/
+# Laporan versi Word (memuat nama dan NRP)
+Laporan PA1/*.docx
