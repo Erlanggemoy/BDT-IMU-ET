@@ -407,16 +407,112 @@ Nilai jarak \(d(Z,Z_{\text{key}})\) selanjutnya dinormalisai ke dalam rentang te
 
 \section{RENCANA PENGUJIAN}
 
-Pengujian sistem dilakukan menggunakan delapan pola desain \textit{Block Design Test} dengan tingkat kesulitan yang meningkat secara bertahap, sebagaimana ditunjukkan pada Gambar~\ref{fig:pola-target}. Kedelapan pola tersebut disusun dari kombinasi sisi solid (merah/putih) dan sisi diagonal merah-putih pada konfigurasi empat balok, dengan variasi berikut:
+Pengujian dilaksanakan di Laboratorium PS 07.09 Politeknik Elektronika Negeri Surabaya dengan peserta mahasiswa berusia 18--25 tahun. Pengujian sistem dilakukan menggunakan tiga soal \textit{Block Design Test} dengan tingkat kesulitan bertingkat, yaitu soal level 1 sebagai soal mudah, soal level 6 sebagai soal sedang, dan soal level 5 sebagai soal sulit. Ketiga soal dikerjakan berurutan dari soal mudah ke soal sulit dengan batas waktu 30, 60, dan 90 detik. Setiap soal dimulai dari pola awal dengan semua sisi putih menghadap ke atas, dan peserta mengembalikan balok ke pola awal tersebut sebelum soal berikutnya ditampilkan. Selama sesi berlangsung, sistem merekam data \textit{eye tracking} dan data rotasi balok secara sinkron, sebagaimana dijelaskan pada sub-bab Akuisisi Data. Setiap penyelesaian satu soal dicatat sebagai satu percobaan.
+
+\subsection{Pemilihan Soal Uji}
+
+Soal uji dipilih berdasarkan rata-rata waktu penyelesaian pada pengambilan data di pameran PENSASI pada 17--18 November 2026. Pada pameran tersebut, pengunjung mengerjakan delapan level soal menggunakan sistem \textit{eye tracker} dan balok yang sama dengan proyek akhir ini. Dari 135 sesi yang terekam, data disaring dengan aturan berikut:
+\begin{enumerate}
+  \item hanya sesi pertama setiap peserta yang digunakan;
+  \item peserta menyelesaikan kedelapan level tanpa melewati satu level pun;
+\end{enumerate}
+
+Soal pada setiap level ditunjukkan pada Gambar~\ref{fig:soal-level}, sedangkan rata-rata waktu penyelesaian setiap level ditunjukkan pada Tabel~\ref{tab:3-soal-level}.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=7.7cm]{pola-target.png}
-\caption{Delapan pola target}
-\label{fig:pola-target}
+\begin{minipage}[t]{0.23\textwidth}\centering
+\fbox{\includegraphics[width=0.6\linewidth]{soal/soal_1b.png}}\\[2pt]
+Level 1
+\end{minipage}\hfill
+\begin{minipage}[t]{0.23\textwidth}\centering
+\fbox{\includegraphics[width=0.6\linewidth]{soal/soal_2b.png}}\\[2pt]
+Level 2
+\end{minipage}\hfill
+\begin{minipage}[t]{0.23\textwidth}\centering
+\fbox{\includegraphics[width=0.6\linewidth]{soal/soal_3b.png}}\\[2pt]
+Level 3
+\end{minipage}\hfill
+\begin{minipage}[t]{0.23\textwidth}\centering
+\fbox{\includegraphics[width=0.6\linewidth]{soal/soal_4b.png}}\\[2pt]
+Level 4
+\end{minipage}
+
+\vspace{6pt}
+\begin{minipage}[t]{0.23\textwidth}\centering
+\fbox{\includegraphics[width=0.6\linewidth]{soal/soal_5b.png}}\\[2pt]
+Level 5
+\end{minipage}\hfill
+\begin{minipage}[t]{0.23\textwidth}\centering
+\fbox{\includegraphics[width=0.6\linewidth]{soal/soal_6b.png}}\\[2pt]
+Level 6
+\end{minipage}\hfill
+\begin{minipage}[t]{0.23\textwidth}\centering
+\fbox{\includegraphics[width=0.6\linewidth]{soal/soal_7b.png}}\\[2pt]
+Level 7
+\end{minipage}\hfill
+\begin{minipage}[t]{0.23\textwidth}\centering
+\fbox{\includegraphics[width=0.6\linewidth]{soal/soal_8b.png}}\\[2pt]
+Level 8
+\end{minipage}
+\caption{Soal pada setiap level}
+\label{fig:soal-level}
 \end{figure}
 
-Setiap partisipan menyelesaikan kedelapan pola desain dengan urutan yang diacak antar-partisipan, guna menghindari \textit{practice effect}, yaitu peningkatan performa akibat pembelajaran dari pola-pola sebelumnya, bukan karena kemampuan visuospasial-motorik yang sesungguhnya. Pengacakan urutan ini konsisten dengan temuan Dunn et al. bahwa variasi urutan penyajian pola dapat membantu mengurangi \textit{within-test practice effect}. Selama sesi berlangsung, sistem merekam data \textit{eye tracking} dan data rotasi balok secara sinkron, sebagaimana dijelaskan pada sub-bab Akuisisi Data. Setiap penyelesaian satu pola dicatat sebagai satu sesi BDT.
+\begin{table}[H]
+  \centering
+  \caption{Waktu penyelesaian setiap level pada data pameran PENSASI}
+  \label{tab:3-soal-level}
+  \begin{tblr}{width=0.85\linewidth, colspec={X[1,c] X[2,c] X[2,c]}, row{2,6,7}={bg=penskuning!35}}
+    Level & Rata-rata (detik) & Selisih terhadap titik tengah (detik) \\
+    1 & 6,98 & -- \\
+    2 & 9,65 & 0,84 \\
+    3 & 9,35 & 1,14 \\
+    4 & 9,87 & 0,62 \\
+    5 & 14,00 & -- \\
+    6 & 10,31 & 0,18 \\
+    7 & 9,63 & 0,86 \\
+    8 & 11,70 & 1,21 \\
+  \end{tblr}
+
+  \vspace{2pt}
+  {\small Baris berwarna adalah level yang dipakai sebagai soal uji. Level 1 dan 5 menjadi acuan titik tengah sehingga selisihnya tidak dihitung.}
+\end{table}
+
+Level 1 merupakan level tercepat dengan rata-rata 6,98 detik, sedangkan level 5 merupakan level terlama dengan rata-rata 14,00 detik, sehingga soal level 1 dan level 5 dipakai sebagai soal mudah dan soal sulit. Soal sedang ditentukan dari titik tengah kedua rata-rata tersebut, yang dihitung sebagai berikut.
+
+\begin{equation}
+  \bar{t}_{\mathrm{tengah}} = \frac{\bar{t}_{1} + \bar{t}_{5}}{2} = \frac{6{,}98 + 14{,}00}{2} = 10{,}49 \text{ detik}
+  \label{eq:3-titik-tengah}
+\end{equation}
+
+Selisih setiap level terhadap titik tengah dihitung sebagai berikut.
+
+\begin{equation}
+  \Delta_{i} = \left| \bar{t}_{i} - \bar{t}_{\mathrm{tengah}} \right|
+  \label{eq:3-selisih}
+\end{equation}
+
+Dengan $\bar{t}_{i}$ adalah rata-rata waktu penyelesaian level ke-$i$. Hasil perhitungan selisih ditunjukkan pada kolom terakhir Tabel~\ref{tab:3-soal-level}. Level 6 memiliki selisih terkecil, yaitu $\left|10{,}31 - 10{,}49\right| = 0{,}18$ detik, diikuti level 4 dengan selisih 0,62 detik, sehingga soal level 6 dipakai sebagai soal sedang. Ketiga soal uji ditunjukkan pada Gambar~\ref{fig:soal-uji}.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[t]{0.3\textwidth}\centering
+\fbox{\includegraphics[width=0.85\linewidth]{soal/soal_1b.png}}\\[2pt]
+Level 1, mudah
+\end{minipage}\hfill
+\begin{minipage}[t]{0.3\textwidth}\centering
+\fbox{\includegraphics[width=0.85\linewidth]{soal/soal_6b.png}}\\[2pt]
+Level 6, sedang
+\end{minipage}\hfill
+\begin{minipage}[t]{0.3\textwidth}\centering
+\fbox{\includegraphics[width=0.85\linewidth]{soal/soal_5b.png}}\\[2pt]
+Level 5, sulit
+\end{minipage}
+\caption{Tiga soal uji}
+\label{fig:soal-uji}
+\end{figure}
+
 
 \section{RENCANA JADWAL}
 
